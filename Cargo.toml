@@ -1,0 +1,8 @@
+[package]
+name = "netview"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+hex = "0.4.3"
+nom = "7"

@@ -1,0 +1,88 @@
+use hex::ToHex;
+use nom::{
+    bytes::complete::{tag, take},
+    combinator::opt,
+    number::complete::be_u16,
+    sequence::{preceded, Tuple},
+    IResult,
+};
+
+use crate::fmt_mac;
+
+#[derive(Debug)]
+pub struct Ethernet {
+    pub dst_mac: [u8; 6],
+    pub src_mac: [u8; 6],
+    pub vlan_tag: Option<u16>,
+    pub ethertype: u16,
+}
+
+impl core::fmt::Display for Ethernet {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        fmt_mac(f, self.src_mac)?;
+        write!(f, " to ")?;
+        fmt_mac(f, self.dst_mac)?;
+
+        if let Some(vlan_tag) = self.vlan_tag {
+            let priority = (vlan_tag >> 13) & 0x7;
+            let drop_eligible = (vlan_tag >> 12) & 0x1;
+            let vlan_id = vlan_tag & 0x0fff;
+            let priority_str = match priority {
+                0 => "BE", // Best effort
+                1 => "BK", // Background
+                2 => "EE", // Excelent Effort
+                3 => "CA", // Critical Applications
+                4 => "VI", // Video <100 ms latency + jitter
+                5 => "VO", // Voice <10 ms latency + jitter
+                6 => "IC", // Internetwork Control
+                7 => "NC", // Network control
+                _ => unreachable!(),
+            };
+            let dei_str = if drop_eligible == 0 { "" } else { "DEI" };
+
+            write!(f, " {priority_str} {dei_str}")?;
+
+            if vlan_id > 0 {
+                write!(f, " #{vlan_id}")?;
+            }
+        }
+        Ok(())
+    }
+}
+
+fn mac(i: &[u8]) -> IResult<&[u8], [u8; 6]> {
+    let (i, value) = take(6usize)(i)?;
+    Ok((i, value.try_into().unwrap()))
+}
+
+/// Note: This returns the entire tag (TCI), not just the vlan-ID.
+/// I contains the payloat
+// See https://en.wikipedia.org/wiki/IEEE_802.1Q for details of the format
+// See https://en.wikipedia.org/wiki/IEEE_P802.1p for the priority levels
+fn vlan_tag(i: &[u8]) -> IResult<&[u8], u16> {
+    preceded(tag([0x81, 0x00]), be_u16)(i)
+}
+
+pub fn ethernet(i: &[u8]) -> IResult<&[u8], Ethernet> {
+    let (i, (dst_mac, src_mac, vlan_tag, ethertype_or_length)) =
+        (mac, mac, opt(vlan_tag), be_u16).parse(i)?;
+
+    // See https://en.wikipedia.org/wiki/Ethernet_frame#Types
+    if ethertype_or_length < 1536 {
+        // Length
+        dbg!(ethertype_or_length, i.encode_hex::<String>());
+        todo!() // TODO: Those do happen in my network (or do they?)
+    }
+    let ethertype = ethertype_or_length;
+    let payload = i;
+
+    Ok((
+        payload,
+        Ethernet {
+            dst_mac,
+            src_mac,
+            vlan_tag,
+            ethertype,
+        },
+    ))
+}
