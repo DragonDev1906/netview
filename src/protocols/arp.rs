@@ -82,6 +82,7 @@ pub fn arp(i: &[u8]) -> IResult<&[u8], Arp> {
     let (i, (src_hw_addr, src_proto_addr)) = (take(hw_addr_len), take(proto_addr_len)).parse(i)?;
     let (i, (dst_hw_addr, dst_proto_addr)) = (take(hw_addr_len), take(proto_addr_len)).parse(i)?;
 
+    // Incomplete, see https://datatracker.ietf.org/doc/html/rfc1700#page-163
     let opcode = match opcode {
         1 => Opcode::Request,
         2 => Opcode::Response,

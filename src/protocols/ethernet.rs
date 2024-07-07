@@ -1,4 +1,3 @@
-use hex::ToHex;
 use nom::{
     bytes::complete::{tag, take},
     combinator::opt,
@@ -9,12 +8,14 @@ use nom::{
 
 use crate::fmt_mac;
 
+use super::Ethertype;
+
 #[derive(Debug)]
 pub struct Ethernet {
     pub dst_mac: [u8; 6],
     pub src_mac: [u8; 6],
     pub vlan_tag: Option<u16>,
-    pub ethertype: u16,
+    pub ethertype: Ethertype,
 }
 
 impl core::fmt::Display for Ethernet {
@@ -67,13 +68,12 @@ pub fn ethernet(i: &[u8]) -> IResult<&[u8], Ethernet> {
     let (i, (dst_mac, src_mac, vlan_tag, ethertype_or_length)) =
         (mac, mac, opt(vlan_tag), be_u16).parse(i)?;
 
-    // See https://en.wikipedia.org/wiki/Ethernet_frame#Types
-    if ethertype_or_length < 1536 {
-        // Length
-        dbg!(ethertype_or_length, i.encode_hex::<String>());
-        todo!() // TODO: Those do happen in my network (or do they?)
-    }
-    let ethertype = ethertype_or_length;
+    let (i, ethertype) = match ethertype_or_length {
+        // Strip padding bytes (minimum packet length in Ethernet)
+        len @ 0..=1535 => (&i[0..len as usize], Ethertype::LLC),
+        // Contains the packet instead of a lenth
+        v @ 1536.. => (i, Ethertype::EtherType(v)),
+    };
     let payload = i;
 
     Ok((
