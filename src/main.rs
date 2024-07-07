@@ -18,7 +18,7 @@ impl ProtoPrinter {
         if self.0.is_empty() {
             ""
         } else {
-            " \x1b[90m>\x1b[0m "
+            " "
         }
     }
     fn add<T: Display>(&mut self, p: T) -> &mut Self {
@@ -28,7 +28,7 @@ impl ProtoPrinter {
     }
     fn add_named<N: Display, T: Display>(&mut self, name: N, p: T) -> &mut Self {
         let prefix = self.prefix();
-        write!(self.0, "{prefix}{name}: {p}").expect("Write to string to not fail");
+        write!(self.0, "{prefix}\x1b[34m{name}\x1b[0m {p}").expect("Write to string to not fail");
         self
     }
     fn print(&self) {
