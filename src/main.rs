@@ -1,12 +1,39 @@
+use std::fmt::{Display, Write};
+
+use hex::ToHex;
+use protocols::Ethertype;
+
 use crate::raw_socket::RawSocket;
 
+mod protocols;
 mod raw_socket;
-mod protocols {
-    mod arp;
-    pub use arp::arp;
 
-    mod ethernet;
-    pub use ethernet::ethernet;
+struct ProtoPrinter(String);
+
+impl ProtoPrinter {
+    fn new() -> Self {
+        Self(String::new())
+    }
+    fn prefix(&self) -> &'static str {
+        if self.0.is_empty() {
+            ""
+        } else {
+            " \x1b[90m>\x1b[0m "
+        }
+    }
+    fn add<T: Display>(&mut self, p: T) -> &mut Self {
+        let prefix = self.prefix();
+        write!(self.0, "{prefix}{p}").expect("Write to string to not fail");
+        self
+    }
+    fn add_named<N: Display, T: Display>(&mut self, name: N, p: T) -> &mut Self {
+        let prefix = self.prefix();
+        write!(self.0, "{prefix}{name}: {p}").expect("Write to string to not fail");
+        self
+    }
+    fn print(&self) {
+        println!("{}", self.0)
+    }
 }
 
 fn main() {
@@ -16,41 +43,25 @@ fn main() {
         let pkt = s.recv().unwrap();
         dbg!(&pkt.protocol);
         let (payload, eth) = protocols::ethernet(&pkt.data).unwrap();
+
         match eth.ethertype {
-            0x0806 => {
+            Ethertype::EtherType(0x0806) => {
                 let (_, arp) = protocols::arp(payload).unwrap();
-                // dbg!(&eth);
-                // dbg!(&arp);
-                println!("{eth} > {arp}");
+                ProtoPrinter::new().add(&eth).add_named("ARP", &arp).print();
             }
-            _ => {}
+            Ethertype::EtherType(ty) => {
+                ProtoPrinter::new()
+                    .add(&eth)
+                    .add_named(ty, payload.encode_hex::<String>())
+                    .print();
+            }
+            Ethertype::LLC => {
+                ProtoPrinter::new()
+                    .add(&eth)
+                    .add_named("LLC", payload.encode_hex::<String>())
+                    .print();
+            }
         }
-
-        // let ethernet = Ethernet::check(&pkt.data).unwrap();
-        // // dbg!(ethernet.dst_mac());
-        // // dbg!(ethernet.src_mac());
-        // // dbg!(ethernet.vlan_id());
-        // // dbg!(ethernet.protocol());
-        // // dbg!(ethernet.payload().len());
-
-        // match ethernet.protocol().unwrap() {
-        //     Protocol::IPv4 => {}
-        //     Protocol::ARP => {
-        //         dbg!(&pkt);
-        //         protocols::arp(dbg!(ethernet.payload())).unwrap();
-        //     }
-        //     Protocol::WakeOnLan => {}
-        //     Protocol::VlanTaggedFrame => {}
-        //     Protocol::IPv6 => {}
-        //     Protocol::EthernetFlowControl => {}
-        //     Protocol::HomePlugGreenPHY => {}
-        //     Protocol::Unknown(_) => {}
-        // }
-
-        // if ethernet.protocol().unwrap() == Protocol::ARP {
-        //     std::fs::write("testdata/arp.bin", &pkt.data).unwrap();
-        //     break;
-        // }
     }
 }
 
