@@ -6,7 +6,7 @@ use nom::{
     IResult,
 };
 
-use crate::{fmt_mac};
+use crate::fmt_mac;
 
 use super::Ethertype;
 
@@ -21,7 +21,7 @@ pub struct Ethernet {
 impl core::fmt::Display for Ethernet {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         fmt_mac(f, self.src_mac)?;
-        write!(f, "-")?;
+        write!(f, "->")?;
         fmt_mac(f, self.dst_mac)?;
 
         if let Some(vlan_tag) = self.vlan_tag {
