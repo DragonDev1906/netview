@@ -49,6 +49,14 @@ fn main() {
                 let (_, arp) = protocols::arp(payload).unwrap();
                 ProtoPrinter::new().add(&eth).add_named("ARP", &arp).print();
             }
+            Ethertype::EtherType(0x0800) => {
+                let (payload, ipv4) = protocols::ipv4(payload).unwrap();
+                ProtoPrinter::new()
+                    .add(&eth)
+                    .add_named("IPv4", &ipv4)
+                    .add_named(ipv4.protocol, payload.encode_hex::<String>())
+                    .print();
+            }
             Ethertype::EtherType(ty) => {
                 ProtoPrinter::new()
                     .add(&eth)

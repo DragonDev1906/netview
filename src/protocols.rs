@@ -11,3 +11,6 @@ pub use arp::arp;
 
 mod ethernet;
 pub use ethernet::ethernet;
+
+mod ipv4;
+pub use ipv4::ipv4;
