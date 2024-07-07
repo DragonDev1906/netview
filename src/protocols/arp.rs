@@ -12,8 +12,6 @@ use crate::fmt_mac;
 
 #[derive(Debug)]
 pub struct Arp<'a> {
-    pub hw_addr_type: u16,
-    pub proto_addr_type: u16,
     pub opcode: Opcode,
     pub src_hw_addr: &'a [u8],
     pub src_proto_addr: &'a [u8],
@@ -77,7 +75,7 @@ pub enum Opcode {
 }
 
 pub fn arp(i: &[u8]) -> IResult<&[u8], Arp> {
-    let (i, (hw_addr_type, proto_addr_type, hw_addr_len, proto_addr_len, opcode)) =
+    let (i, (_hw_addr_type, _proto_addr_type, hw_addr_len, proto_addr_len, opcode)) =
         (be_u16, be_u16, be_u8, be_u8, be_u16).parse(i)?;
     let (i, (src_hw_addr, src_proto_addr)) = (take(hw_addr_len), take(proto_addr_len)).parse(i)?;
     let (i, (dst_hw_addr, dst_proto_addr)) = (take(hw_addr_len), take(proto_addr_len)).parse(i)?;
@@ -92,8 +90,6 @@ pub fn arp(i: &[u8]) -> IResult<&[u8], Arp> {
     Ok((
         i,
         Arp {
-            hw_addr_type,
-            proto_addr_type,
             opcode,
             src_hw_addr,
             src_proto_addr,
