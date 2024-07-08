@@ -5,6 +5,7 @@ use protocols::Ethertype;
 
 use crate::raw_socket::RawSocket;
 
+mod iface;
 mod protocols;
 mod raw_socket;
 
@@ -13,6 +14,11 @@ struct ProtoPrinter(String);
 impl ProtoPrinter {
     fn new() -> Self {
         Self(String::new())
+    }
+    fn iface(&mut self, ifindex: u32) -> &mut Self {
+        let ifname = iface::index2name(ifindex).unwrap_or_else(|| ifindex.to_string());
+        write!(self.0, "\x1b[1;92m{ifname}\t\x1b[0m").expect("Write to string to not fail");
+        self
     }
     fn prefix(&self) -> &'static str {
         if self.0.is_empty() {
@@ -41,38 +47,33 @@ fn main() {
     dbg!(&s);
     loop {
         let pkt = s.recv().unwrap();
-        dbg!(&pkt.protocol);
+        // dbg!(&pkt.protocol);
         let (payload, eth) = protocols::ethernet(&pkt.data).unwrap();
+
+        let mut pp = ProtoPrinter::new();
+        pp.iface(pkt.ifindex);
 
         match eth.ethertype {
             Ethertype::EtherType(0x0806) => {
                 let (_, arp) = protocols::arp(payload).unwrap();
-                ProtoPrinter::new()
-                    .add(&eth)
-                    .add_named(eth.ethertype, &arp)
-                    .print();
+                pp.add(&eth).add_named(eth.ethertype, &arp);
             }
             Ethertype::EtherType(0x0800) => {
                 let (payload, ipv4) = protocols::ipv4(payload).unwrap();
-                ProtoPrinter::new()
-                    .add(&eth)
+                pp.add(&eth)
                     .add_named(eth.ethertype, &ipv4)
-                    .add_named(ipv4.protocol, payload.encode_hex::<String>())
-                    .print();
+                    .add_named(ipv4.protocol, payload.encode_hex::<String>());
             }
             Ethertype::EtherType(_) => {
-                ProtoPrinter::new()
-                    .add(&eth)
-                    .add_named(eth.ethertype, payload.encode_hex::<String>())
-                    .print();
+                pp.add(&eth)
+                    .add_named(eth.ethertype, payload.encode_hex::<String>());
             }
             Ethertype::LLC => {
-                ProtoPrinter::new()
-                    .add(&eth)
-                    .add_named("LLC", payload.encode_hex::<String>())
-                    .print();
+                pp.add(&eth)
+                    .add_named("LLC", payload.encode_hex::<String>());
             }
         }
+        pp.print();
     }
 }
 
