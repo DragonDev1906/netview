@@ -82,10 +82,15 @@ fn main() {
             Ethertype::EtherType(0x0800) => {
                 let (payload, ipv4) = protocols::ipv4(payload).unwrap();
                 pp.add_named(eth.ethertype, &ipv4);
-                match ipv4.protocol {
-                    6 => {
+                match ipv4.protocol.0 {
+                    0x06 => {
                         let (payload, tcp) = protocols::tcp(payload).unwrap();
-                        pp.add_named("TCP", tcp);
+                        pp.add_named(ipv4.protocol, tcp);
+                        pp.add_data(payload);
+                    }
+                    0x11 => {
+                        let (payload, udp) = protocols::udp(payload).unwrap();
+                        pp.add_named(ipv4.protocol, udp);
                         pp.add_data(payload);
                     }
                     _ => {

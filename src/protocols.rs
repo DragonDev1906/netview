@@ -1,3 +1,5 @@
+use std::fmt::{Display, Formatter};
+
 // See https://en.wikipedia.org/wiki/Ethernet_frame#Types
 #[derive(Debug)]
 pub enum Ethertype {
@@ -6,13 +8,9 @@ pub enum Ethertype {
     LLC,
 }
 
-macro_rules! module {
-    (_) => {};
-    ($module:ident) => {
-        mod $module;
-        pub use $module::$module;
-    };
-}
+// See https://en.wikipedia.org/wiki/List_of_IP_protocol_numbers
+#[derive(Debug)]
+pub struct IpProtocol(pub u8);
 
 macro_rules! protocols {
     (
@@ -20,16 +18,18 @@ macro_rules! protocols {
             $name:literal
             $(, mod $module:ident)?
             $(, ethertype=$ethertype:tt)?
+            $(, ipprotocol=$ipprotocol:tt)?
             $(,)?
         )),*
         $(,)?
     ) => {
         $($(
-            module!($module);
+            mod $module;
+            pub use $module::$module;
         )?)*
 
-        impl std::fmt::Display for Ethertype {
-            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        impl Display for Ethertype {
+            fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
                 let s = match self {
                     Ethertype::EtherType(ty) => match ty {
                         $($(
@@ -38,6 +38,18 @@ macro_rules! protocols {
                         x => return write!(f, "{x}"),
                     },
                     Ethertype::LLC => "LLC",
+                };
+                write!(f, "{s}")
+            }
+        }
+
+        impl Display for IpProtocol {
+            fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+                let s = match self.0 {
+                    $($(
+                        $ipprotocol => $name,
+                    )?)*
+                    x => return write!(f, "{x}"),
                 };
                 write!(f, "{s}")
             }
@@ -57,5 +69,6 @@ protocols![
     ("EAP over LAN", ethertype=0x888e), // Extensible Authentication Protocol, https://en.wikipedia.org/wiki/IEEE_802.1X
     ("HomePlug", ethertype=0x88e1),
     ("Mediaxtream", ethertype=0x8912),
-    ("TCP", mod tcp),
+    ("TCP", mod tcp, ipprotocol=0x06),
+    ("UDP", mod udp, ipprotocol=0x11),
 ];

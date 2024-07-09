@@ -8,11 +8,13 @@ use nom::{
     IResult,
 };
 
+use super::IpProtocol;
+
 #[derive(Debug)]
 pub struct IPv4<'a> {
     pub src_addr: Ipv4Addr,
     pub dst_addr: Ipv4Addr,
-    pub protocol: u8,
+    pub protocol: IpProtocol,
     pub dont_fragment: bool,
     pub more_fragments: bool,
     pub fragment_offset: u16,
@@ -66,7 +68,7 @@ pub fn ipv4(i: &[u8]) -> IResult<&[u8], IPv4<'_>> {
         IPv4 {
             src_addr: src_addr.into(),
             dst_addr: dst_addr.into(),
-            protocol,
+            protocol: IpProtocol(protocol),
             dont_fragment,
             more_fragments,
             fragment_offset,
