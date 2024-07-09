@@ -57,4 +57,5 @@ protocols![
     ("EAP over LAN", ethertype=0x888e), // Extensible Authentication Protocol, https://en.wikipedia.org/wiki/IEEE_802.1X
     ("HomePlug", ethertype=0x88e1),
     ("Mediaxtream", ethertype=0x8912),
+    ("TCP", mod tcp),
 ];

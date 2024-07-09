@@ -1,10 +1,12 @@
 use std::net::Ipv4Addr;
 
 use hex::ToHex;
-use nom::bytes::complete::take;
-use nom::number::complete::{be_u16, be_u8};
-use nom::sequence::Tuple;
-use nom::IResult;
+use nom::{
+    bytes::complete::take,
+    number::complete::{be_u16, be_u8},
+    sequence::Tuple,
+    IResult,
+};
 
 #[derive(Debug)]
 pub struct IPv4<'a> {

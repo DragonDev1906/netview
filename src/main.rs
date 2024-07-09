@@ -37,6 +37,26 @@ impl ProtoPrinter {
         write!(self.0, "{prefix}\x1b[34m{name}\x1b[0m {p}").expect("Write to string to not fail");
         self
     }
+    fn add_named_data<N: Display>(&mut self, name: N, data: &[u8]) -> &mut Self {
+        let prefix = self.prefix();
+        write!(
+            self.0,
+            "{prefix}\x1b[34m{name} \x1b[90m{}\x1b[0m",
+            data.encode_hex::<String>()
+        )
+        .expect("Write to string to not fail");
+        self
+    }
+    fn add_data(&mut self, data: &[u8]) -> &mut Self {
+        let prefix = self.prefix();
+        write!(
+            self.0,
+            "{prefix}\x1b[90m{}\x1b[0m",
+            data.encode_hex::<String>()
+        )
+        .expect("Write to string to not fail");
+        self
+    }
     fn print(&self) {
         println!("{}", self.0)
     }
@@ -52,25 +72,32 @@ fn main() {
 
         let mut pp = ProtoPrinter::new();
         pp.iface(pkt.ifindex);
+        pp.add(&eth);
 
         match eth.ethertype {
             Ethertype::EtherType(0x0806) => {
                 let (_, arp) = protocols::arp(payload).unwrap();
-                pp.add(&eth).add_named(eth.ethertype, &arp);
+                pp.add_named(eth.ethertype, &arp);
             }
             Ethertype::EtherType(0x0800) => {
                 let (payload, ipv4) = protocols::ipv4(payload).unwrap();
-                pp.add(&eth)
-                    .add_named(eth.ethertype, &ipv4)
-                    .add_named(ipv4.protocol, payload.encode_hex::<String>());
+                pp.add_named(eth.ethertype, &ipv4);
+                match ipv4.protocol {
+                    6 => {
+                        let (payload, tcp) = protocols::tcp(payload).unwrap();
+                        pp.add_named("TCP", tcp);
+                        pp.add_data(payload);
+                    }
+                    _ => {
+                        pp.add_named_data(ipv4.protocol, payload);
+                    }
+                }
             }
             Ethertype::EtherType(_) => {
-                pp.add(&eth)
-                    .add_named(eth.ethertype, payload.encode_hex::<String>());
+                pp.add_named_data(eth.ethertype, payload);
             }
             Ethertype::LLC => {
-                pp.add(&eth)
-                    .add_named("LLC", payload.encode_hex::<String>());
+                pp.add_named_data("LLC", payload);
             }
         }
         pp.print();
