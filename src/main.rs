@@ -91,7 +91,16 @@ fn main() {
                     0x11 => {
                         let (payload, udp) = protocols::udp(payload).unwrap();
                         pp.add_named(ipv4.protocol, udp);
-                        pp.add_data(payload);
+
+                        // TODO: Obviously not everything is DNS
+                        match protocols::dns(payload) {
+                            Ok((_, dns)) => {
+                                pp.add_named("DNS", dns);
+                            }
+                            Err(_) => {
+                                pp.add_data(payload);
+                            }
+                        }
                     }
                     _ => {
                         pp.add_named_data(ipv4.protocol, payload);

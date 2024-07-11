@@ -71,4 +71,5 @@ protocols![
     ("Mediaxtream", ethertype=0x8912),
     ("TCP", mod tcp, ipprotocol=0x06),
     ("UDP", mod udp, ipprotocol=0x11),
+    ("DNS", mod dns), //UDP 53
 ];
