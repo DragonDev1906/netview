@@ -18,7 +18,7 @@ pub fn udp(i: &[u8]) -> IResult<&[u8], UDP> {
     let (i, (src_port, dst_port)) = (be_u16, be_u16).parse(i)?;
     let (i, (length, _checksum)) = (be_u16, be_u16).parse(i)?;
 
-    assert_eq!(i.len(), (length - 8).into());
+    let payload = &i[..(length - 8).into()];
 
-    Ok((i, UDP { src_port, dst_port }))
+    Ok((payload, UDP { src_port, dst_port }))
 }
