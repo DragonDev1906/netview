@@ -88,20 +88,7 @@ fn main() {
                         pp.add_named(ipv4.protocol, tcp);
                         pp.add_data(payload);
                     }
-                    0x11 => {
-                        let (payload, udp) = protocols::udp(payload).unwrap();
-                        pp.add_named(ipv4.protocol, udp);
-
-                        // TODO: Obviously not everything is DNS
-                        match protocols::dns(payload) {
-                            Ok((_, dns)) => {
-                                pp.add_named("DNS", dns);
-                            }
-                            Err(_) => {
-                                pp.add_data(payload);
-                            }
-                        }
-                    }
+                    0x11 => handle_udp(&mut pp, ipv4.protocol, payload),
                     _ => {
                         pp.add_named_data(ipv4.protocol, payload);
                     }
@@ -115,6 +102,27 @@ fn main() {
             }
         }
         pp.print();
+    }
+}
+fn handle_udp(pp: &mut ProtoPrinter, name: impl Display, payload: &[u8]) {
+    let (payload, udp) = protocols::udp(payload).unwrap();
+    pp.add_named(name, &udp);
+
+    // TODO: For now we only decode for the well known ports, instead of trying
+    // different protocols when the normal one didn't work.
+
+    match (udp.dst_port, udp.src_port) {
+        (53, _) | (_, 53) => match protocols::dns(payload) {
+            Ok((_, dns)) => {
+                pp.add_named("DNS", dns);
+            }
+            Err(_) => {
+                pp.add_data(payload);
+            }
+        },
+        (_, _) => {
+            pp.add_data(payload);
+        }
     }
 }
 
