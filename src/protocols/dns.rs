@@ -1,4 +1,7 @@
-use std::fmt::Display;
+use std::{
+    fmt::Display,
+    net::{Ipv4Addr, Ipv6Addr},
+};
 
 use hex::ToHex;
 use nom::{
@@ -171,12 +174,47 @@ pub struct Record<'a> {
     pub class: Class,
     pub ttl: u32,
     pub data: &'a [u8],
+    pub full_data: &'a [u8], // Currently needed by display, which contains some of the decoding.
 }
 
 impl Display for Record<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // TODO: This decoding should probably happen together with all other
+        // decoding and not here.
         match self.ty.0 {
+            1 => {
+                // A
+                // TODO: Don't panic if the data has the wrong size
+                let addr: [u8; 4] = self.data.try_into().unwrap();
+                let addr: Ipv4Addr = addr.into();
+                write!(
+                    f,
+                    "{}. {} {} ttl={} data={addr}",
+                    self.name, self.class, self.ty, self.ttl,
+                )
+            }
+            5 => {
+                // CNAME
+                let (_, cname) = labels(self.full_data)(self.data).unwrap();
+                write!(
+                    f,
+                    "{}. {} {} ttl={} data={cname}",
+                    self.name, self.class, self.ty, self.ttl,
+                )
+            }
+            28 => {
+                // AAAA
+                // TODO: Don't panic if the data has the wrong size
+                let addr: [u8; 16] = self.data.try_into().unwrap();
+                let addr: Ipv6Addr = addr.into();
+                write!(
+                    f,
+                    "{}. {} {} ttl={} data={addr}",
+                    self.name, self.class, self.ty, self.ttl,
+                )
+            }
             41 => {
+                // OPT
                 // A more useful representation for the (by now) cmmon OPT record.
                 let rcode = (self.ttl >> 24) & 0xff;
                 let version = (self.ttl >> 16) & 0xff;
@@ -358,6 +396,7 @@ fn record<'a>(full_data: &'a [u8]) -> impl Fn(&'a [u8]) -> IResult<&'a [u8], Rec
                 class: Class(class),
                 ttl,
                 data,
+                full_data,
             },
         ))
     }
