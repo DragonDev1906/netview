@@ -2,12 +2,16 @@ use std::fmt::{Display, Write};
 
 use hex::ToHex;
 use protocols::Ethertype;
+use state::State;
 
 use crate::raw_socket::RawSocket;
 
 mod iface;
 mod protocols;
 mod raw_socket;
+mod state;
+
+// About promisceus mode (C): https://stackoverflow.com/questions/114804/reading-from-a-promiscuous-network-device
 
 struct ProtoPrinter(String);
 
@@ -62,7 +66,25 @@ impl ProtoPrinter {
     }
 }
 
+#[derive(Hash, Eq, PartialEq)]
+struct MacAddr([u8; 6]);
+
+impl std::fmt::Debug for MacAddr {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        fmt_mac(f, self.0)
+    }
+}
+
+impl From<[u8; 6]> for MacAddr {
+    fn from(value: [u8; 6]) -> Self {
+        Self(value)
+    }
+}
+
 fn main() {
+    let mut state = State::default();
+    let mut print_state = false;
+
     let mut s = RawSocket::open().unwrap();
     dbg!(&s);
     loop {
@@ -78,6 +100,8 @@ fn main() {
             Ethertype::EtherType(0x0806) => {
                 let (_, arp) = protocols::arp(payload).unwrap();
                 pp.add_named(eth.ethertype, &arp);
+                state.apply_arp(eth, arp);
+                print_state = true;
             }
             Ethertype::EtherType(0x0800) => {
                 let (payload, ipv4) = protocols::ipv4(payload).unwrap();
@@ -102,6 +126,10 @@ fn main() {
             }
         }
         pp.print();
+        if print_state {
+            println!("{state}");
+            print_state = false;
+        }
     }
 }
 fn handle_udp(pp: &mut ProtoPrinter, name: impl Display, payload: &[u8]) {

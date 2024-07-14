@@ -148,6 +148,7 @@ impl From<u16> for Protocol {
     }
 }
 
+#[allow(dead_code)]
 #[derive(Debug)]
 pub struct Packet {
     // See https://en.wikipedia.org/wiki/EtherType

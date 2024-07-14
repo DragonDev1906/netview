@@ -1,7 +1,7 @@
 use std::fmt::{Display, Formatter};
 
 // See https://en.wikipedia.org/wiki/Ethernet_frame#Types
-#[derive(Debug)]
+#[derive(Debug, Copy, Clone)]
 pub enum Ethertype {
     EtherType(u16),
     // See https://en.wikipedia.org/wiki/IEEE_802.2#LLC_header
@@ -24,7 +24,7 @@ macro_rules! protocols {
         $(,)?
     ) => {
         $($(
-            mod $module;
+            pub mod $module;
             pub use $module::$module;
         )?)*
 
