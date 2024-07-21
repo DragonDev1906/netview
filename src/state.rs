@@ -1,14 +1,20 @@
-use std::{collections::HashMap, fmt::Display, net::Ipv4Addr};
+use std::{
+    collections::{HashMap, HashSet},
+    fmt::Display,
+    net::Ipv4Addr,
+};
 
 use crate::{
     protocols::{
         arp::{self, Arp},
         ethernet::Ethernet,
+        ipv4::IPv4,
+        tcp::TCP,
     },
     MacAddr,
 };
 
-#[derive(Debug, Hash, Eq, PartialEq)]
+#[derive(Debug, Hash, Eq, PartialEq, PartialOrd, Ord, Copy, Clone)]
 pub enum Identity {
     Ipv4 { mac: MacAddr, ip: Ipv4Addr },
     // Ipv6 { mac: MacAddr, ip: Ipv6Addr },
@@ -17,25 +23,19 @@ pub enum Identity {
     // MacOnly(MacAddr),
 }
 
-// #[derive(Debug)]
-// struct LinkData {
-//     protocols: Vec<Protocol>,
-// }
+impl Display for Identity {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Identity::Ipv4 { mac, ip } => write!(f, "{mac}_{ip}"),
+            Identity::Ipv4Only(ip) => ip.fmt(f),
+        }
+    }
+}
 
-// #[derive(Debug)]
-// enum Protocol {
-//     // Asked for this node via DNS
-//     Dns,
-//     // Asked for this node via ARP
-//     Arp,
-//     Udp { port: u16 },
-//     Tcp { port: u16 },
-// }
+#[derive(Copy, Clone, PartialEq, Eq, Default)]
+pub struct LinkFlag(u16);
 
-#[derive(Copy, Clone, PartialEq, Eq)]
-pub struct LinkTypes(u16);
-
-impl std::fmt::Debug for LinkTypes {
+impl std::fmt::Debug for LinkFlag {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let mut list = f.debug_set();
         if self.0 & Self::SENT_ARP_REQUEST.0 > 0 {
@@ -48,40 +48,145 @@ impl std::fmt::Debug for LinkTypes {
     }
 }
 
-impl LinkTypes {
-    pub const SENT_ARP_REQUEST: LinkTypes = LinkTypes(0x0001);
-    pub const SENT_PACKAGE: LinkTypes = LinkTypes(0x0002);
-}
-
-impl std::ops::BitOr for LinkTypes {
-    type Output = LinkTypes;
-
-    fn bitor(self, rhs: Self) -> Self::Output {
-        LinkTypes(self.0 | rhs.0)
+impl Display for LinkFlag {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut prefix = "";
+        if self.0 & LinkFlag::SENT_ARP_REQUEST.0 > 0 {
+            write!(f, "ARP")?;
+            prefix = " ";
+        }
+        if self.0 & LinkFlag::SENT_PACKAGE.0 > 0 {
+            write!(f, "{prefix}PKG")?;
+            prefix = " ";
+        }
+        if self.0 & LinkFlag::SENT_DNS.0 > 0 {
+            write!(f, "{prefix}DNS")?;
+        }
+        Ok(())
     }
 }
 
-impl std::ops::BitOrAssign for LinkTypes {
+impl LinkFlag {
+    pub const SENT_ARP_REQUEST: LinkFlag = LinkFlag(0x0001);
+    pub const SENT_PACKAGE: LinkFlag = LinkFlag(0x0002);
+    pub const SENT_DNS: LinkFlag = LinkFlag(0x0004);
+}
+
+impl std::ops::BitOr for LinkFlag {
+    type Output = LinkFlag;
+
+    fn bitor(self, rhs: Self) -> Self::Output {
+        LinkFlag(self.0 | rhs.0)
+    }
+}
+
+impl std::ops::BitOrAssign for LinkFlag {
     fn bitor_assign(&mut self, rhs: Self) {
         self.0 |= rhs.0
     }
 }
 
+#[derive(Debug, Hash, PartialEq, Eq, Copy, Clone)]
+pub enum Protocol {
+    GenericTCP(u16),
+    // GenericUDP(u16),
+    GenericTCPUnknownDir(u16, u16),
+}
+
+impl Display for Protocol {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Protocol::GenericTCP(port) => write!(f, "TCP({port})"),
+            // Protocol::GenericUDP(port) => write!(f, "UDP({port})"),
+            Protocol::GenericTCPUnknownDir(left, right) => write!(f, "TCP({left}, {right})"),
+        }
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct LinkData {
+    pub flags: LinkFlag,
+    pub protocols: HashSet<Protocol>,
+}
+
 /// The data stored for every (MAC+IP) pair
 #[derive(Debug, Default)]
 pub struct NodeData {
-    // TODO: We probably want to store what kind of link it is here:
-    // - Communicated with
-    // - Asked for
-    pub links: HashMap<Identity, LinkTypes>,
     pub arp_self_request: bool,
     // dns_requests: HashSet<String>,
 }
+
+// Put those in a separate module so it's not as easy to use wrong.
+mod links {
+    use crate::protocols::ethernet::Ethernet;
+    use crate::protocols::ipv4::IPv4;
+
+    use super::Identity;
+
+    #[derive(Debug, Hash, PartialEq, Eq, Clone, Copy)]
+    pub struct LinkKey {
+        pub source: Identity,
+        pub dest: Identity,
+    }
+
+    impl From<(&Ethernet, &IPv4<'_>)> for LinkKey {
+        fn from((eth, ip): (&Ethernet, &IPv4)) -> Self {
+            LinkKey {
+                source: Identity::Ipv4 {
+                    mac: eth.src_mac.into(),
+                    ip: ip.src_addr,
+                },
+                dest: Identity::Ipv4 {
+                    mac: eth.dst_mac.into(),
+                    ip: ip.dst_addr,
+                },
+            }
+        }
+    }
+
+    impl LinkKey {
+        pub fn reverse(self) -> Self {
+            Self {
+                source: self.dest,
+                dest: self.source,
+            }
+        }
+    }
+
+    #[derive(Debug, Hash, PartialEq, Eq)]
+    pub struct LinkKeyNoDirection(Identity, Identity);
+
+    impl LinkKeyNoDirection {
+        pub fn new(a: Identity, b: Identity) -> Self {
+            if a < b {
+                Self(a, b)
+            } else {
+                Self(b, a)
+            }
+        }
+        pub fn left(&self) -> &Identity {
+            &self.0
+        }
+        pub fn right(&self) -> &Identity {
+            &self.1
+        }
+    }
+
+    impl From<LinkKey> for LinkKeyNoDirection {
+        fn from(value: LinkKey) -> Self {
+            LinkKeyNoDirection::new(value.source, value.dest)
+        }
+    }
+}
+
+pub use links::{LinkKey, LinkKeyNoDirection};
 
 #[derive(Debug, Default)]
 pub struct State {
     // All nodes (MAC+IP) we have seen communicate on the network.
     pub nodes: HashMap<Identity, NodeData>,
+    pub links: HashMap<LinkKey, LinkData>,
+    pub links_no_direction: HashMap<LinkKeyNoDirection, LinkData>,
 }
 
 // We likely won't use this in the long term, but it is (often) easier to read
@@ -91,8 +196,17 @@ impl Display for State {
         for (identity, node) in &self.nodes {
             writeln!(f, "{identity:?}")?;
             writeln!(f, "    arp_self_request={}", node.arp_self_request)?;
-            for (link, ty) in &node.links {
-                writeln!(f, "    {link:?}: {ty:?}")?;
+        }
+        for (key, link) in &self.links {
+            writeln!(f, "{} -> {}: {}", key.source, key.dest, link.flags)?;
+            for proto in &link.protocols {
+                writeln!(f, "    {proto}")?;
+            }
+        }
+        for (key, link) in &self.links_no_direction {
+            writeln!(f, "{} <> {}: {}", key.left(), key.right(), link.flags)?;
+            for proto in &link.protocols {
+                writeln!(f, "    {proto}")?;
             }
         }
         Ok(())
@@ -100,17 +214,49 @@ impl Display for State {
 }
 
 impl State {
-    pub fn add_links(&mut self, src: Identity, dst: Identity, links: LinkTypes) {
-        self.nodes
-            .entry(src)
-            .or_default()
-            .links
-            .entry(dst)
-            .and_modify(|t| *t |= links)
-            .or_insert(links);
+    fn link(&mut self, key: LinkKey) -> &mut LinkData {
+        self.links.entry(key).or_default()
+    }
+    fn link_no_direction(&mut self, key: LinkKeyNoDirection) -> &mut LinkData {
+        self.links_no_direction.entry(key).or_default()
+    }
+    fn node(&mut self, key: Identity) -> &mut NodeData {
+        self.nodes.entry(key).or_default()
     }
 
-    pub fn apply_arp(&mut self, eth: Ethernet, arp: Arp<'_>) {
+    pub fn apply_generic_tcp(&mut self, eth: &Ethernet, ip: &IPv4<'_>, tcp: &TCP<'_>) {
+        // Only add this on the first request (otherwise we don't know who
+        // initiated the connection).
+        //
+        // TODO: We currently don't have a way to store the direction, so we can
+        // either store it in both directions (done here), or dtect the
+        // direction from the handshake.
+        let key = (eth, ip).into();
+        if tcp.is_syn() && !tcp.is_ack() {
+            // First packet => We know the direction
+            let link = self.link(key);
+            link.flags |= LinkFlag::SENT_PACKAGE;
+            // We only store the destination port, since the source port is
+            // usually generated randomly and thus not useful for analysis.
+            link.protocols.insert(Protocol::GenericTCP(tcp.dst_port));
+        } else {
+            // We don't know the direction. See if we already have it in the
+            // directional list, if not: add it
+            if self.links.contains_key(&key) || self.links.contains_key(&key.reverse()) {
+                return;
+            }
+
+            let link = self.link_no_direction(key.into());
+            link.flags |= LinkFlag::SENT_PACKAGE;
+            // Since we don't know the direction it is useful to store both ports.
+            link.protocols.insert(Protocol::GenericTCPUnknownDir(
+                tcp.dst_port.min(tcp.src_port),
+                tcp.dst_port.max(tcp.src_port),
+            ));
+        };
+    }
+
+    pub fn apply_arp(&mut self, eth: &Ethernet, arp: &Arp<'_>) {
         match arp.opcode {
             arp::Opcode::Request => {
                 if eth.src_mac != arp.src_hw_addr {
@@ -127,24 +273,18 @@ impl State {
                 // IP we just write that down (could be useful for
                 // host/OS identification) instead of adding it to the map.
                 if src_ip == dst_ip {
-                    self.nodes
-                        .entry(src)
-                        .and_modify(|n| n.arp_self_request = true)
-                        .or_insert(NodeData {
-                            links: Default::default(),
-                            arp_self_request: true,
-                        });
+                    self.node(src).arp_self_request = true;
                 } else {
-                    self.add_links(
-                        src,
-                        Identity::Ipv4Only(dst_ip.into()),
-                        LinkTypes::SENT_ARP_REQUEST,
-                    );
+                    self.link(LinkKey {
+                        source: src,
+                        dest: Identity::Ipv4Only(dst_ip.into()),
+                    })
+                    .flags |= LinkFlag::SENT_ARP_REQUEST;
                 }
             }
-            // For now we don't do anything with ARP responses (all the data we
-            // want is contained in the request), but we could use this to check
-            // the validity of our state and log inconsistencies.
+            // TODO: For now we don't do anything with ARP responses (all the
+            // data we want is contained in the request), but we could use this
+            // to check the validity of our state and log inconsistencies.
             arp::Opcode::Response => {}
         }
     }

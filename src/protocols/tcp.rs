@@ -8,7 +8,7 @@ use nom::{
     IResult,
 };
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct TCP<'a> {
     pub src_port: u16,
     pub dst_port: u16,
@@ -19,7 +19,7 @@ pub struct TCP<'a> {
 
 /// Does not include NOP and kind=0
 // See https://www.iana.org/assignments/tcp-parameters/tcp-parameters.xhtml#tcp-parameters-1
-#[derive(Debug)]
+#[derive(Debug, Copy, Clone)]
 pub enum TcpOption<'a> {
     Timestamps {
         timestamp_sent: u32,
@@ -45,6 +45,15 @@ impl Display for TcpOption<'_> {
     }
 }
 
+impl TCP<'_> {
+    pub fn is_syn(&self) -> bool {
+        self.flags & 0x02 > 0
+    }
+    pub fn is_ack(&self) -> bool {
+        self.flags & 0x10 > 0
+    }
+}
+
 impl Display for TCP<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{}->{} ", self.src_port, self.dst_port)?;
@@ -57,19 +66,19 @@ impl Display for TCP<'_> {
         if self.flags & 0x20 > 0 {
             write!(f, "U")?;
         }
-        if self.flags & 0x10 > 0 {
+        if self.is_ack() {
             write!(f, "A")?;
         }
         if self.flags & 0x08 > 0 {
             write!(f, "P")?;
         }
-        if self.flags & 0x40 > 0 {
+        if self.flags & 0x04 > 0 {
             write!(f, "R")?;
         }
-        if self.flags & 0x20 > 0 {
+        if self.is_syn() {
             write!(f, "S")?;
         }
-        if self.flags & 0x10 > 0 {
+        if self.flags & 0x01 > 0 {
             write!(f, "F")?;
         }
         for opt in &self.options {

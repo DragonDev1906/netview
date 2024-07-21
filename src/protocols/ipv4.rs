@@ -10,7 +10,7 @@ use nom::{
 
 use super::IpProtocol;
 
-#[derive(Debug)]
+#[derive(Debug, Copy, Clone)]
 pub struct IPv4<'a> {
     pub src_addr: Ipv4Addr,
     pub dst_addr: Ipv4Addr,

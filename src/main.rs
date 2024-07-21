@@ -66,10 +66,16 @@ impl ProtoPrinter {
     }
 }
 
-#[derive(Hash, Eq, PartialEq)]
+#[derive(Hash, Eq, PartialEq, PartialOrd, Ord, Copy, Clone)]
 struct MacAddr([u8; 6]);
 
 impl std::fmt::Debug for MacAddr {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        fmt_mac(f, self.0)
+    }
+}
+
+impl Display for MacAddr {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         fmt_mac(f, self.0)
     }
@@ -83,7 +89,6 @@ impl From<[u8; 6]> for MacAddr {
 
 fn main() {
     let mut state = State::default();
-    let mut print_state = false;
 
     let mut s = RawSocket::open().unwrap();
     dbg!(&s);
@@ -100,8 +105,7 @@ fn main() {
             Ethertype::EtherType(0x0806) => {
                 let (_, arp) = protocols::arp(payload).unwrap();
                 pp.add_named(eth.ethertype, &arp);
-                state.apply_arp(eth, arp);
-                print_state = true;
+                state.apply_arp(&eth, &arp);
             }
             Ethertype::EtherType(0x0800) => {
                 let (payload, ipv4) = protocols::ipv4(payload).unwrap();
@@ -109,8 +113,9 @@ fn main() {
                 match ipv4.protocol.0 {
                     0x06 => {
                         let (payload, tcp) = protocols::tcp(payload).unwrap();
-                        pp.add_named(ipv4.protocol, tcp);
+                        pp.add_named(ipv4.protocol, &tcp);
                         pp.add_data(payload);
+                        state.apply_generic_tcp(&eth, &ipv4, &tcp);
                     }
                     0x11 => handle_udp(&mut pp, ipv4.protocol, payload),
                     _ => {
@@ -126,12 +131,10 @@ fn main() {
             }
         }
         pp.print();
-        if print_state {
-            println!("{state}");
-            print_state = false;
-        }
+        println!("{state}");
     }
 }
+
 fn handle_udp(pp: &mut ProtoPrinter, name: impl Display, payload: &[u8]) {
     let (payload, udp) = protocols::udp(payload).unwrap();
     pp.add_named(name, &udp);
