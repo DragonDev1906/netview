@@ -94,7 +94,7 @@ impl Display for ResponseCode {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Hash, PartialEq, Eq, Copy, Clone)]
 pub struct Type(pub u16);
 
 // See https://www.iana.org/assignments/dns-parameters/dns-parameters.xhtml#dns-parameters-4
@@ -134,7 +134,7 @@ impl Display for Type {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Hash, PartialEq, Eq, Copy, Clone)]
 pub struct Class(pub u16);
 
 impl Display for Class {
@@ -153,7 +153,7 @@ impl Display for Class {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Hash, PartialEq, Eq, Clone)]
 pub struct Query {
     name: String,
     ty: Type,

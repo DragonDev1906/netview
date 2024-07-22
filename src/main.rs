@@ -1,7 +1,7 @@
 use std::fmt::{Display, Write};
 
 use hex::ToHex;
-use protocols::Ethertype;
+use protocols::{ethernet::Ethernet, ipv4::IPv4, Ethertype};
 use state::State;
 
 use crate::raw_socket::RawSocket;
@@ -117,7 +117,7 @@ fn main() {
                         pp.add_data(payload);
                         state.apply_generic_tcp(&eth, &ipv4, &tcp);
                     }
-                    0x11 => handle_udp(&mut pp, ipv4.protocol, payload),
+                    0x11 => handle_udp(&mut pp, &mut state, &eth, &ipv4, payload),
                     _ => {
                         pp.add_named_data(ipv4.protocol, payload);
                     }
@@ -135,9 +135,15 @@ fn main() {
     }
 }
 
-fn handle_udp(pp: &mut ProtoPrinter, name: impl Display, payload: &[u8]) {
+fn handle_udp(
+    pp: &mut ProtoPrinter,
+    state: &mut State,
+    eth: &Ethernet,
+    ip: &IPv4<'_>,
+    payload: &[u8],
+) {
     let (payload, udp) = protocols::udp(payload).unwrap();
-    pp.add_named(name, &udp);
+    pp.add_named(ip.protocol, &udp);
 
     // TODO: For now we only decode for the well known ports, instead of trying
     // different protocols when the normal one didn't work.
@@ -145,7 +151,8 @@ fn handle_udp(pp: &mut ProtoPrinter, name: impl Display, payload: &[u8]) {
     match (udp.dst_port, udp.src_port) {
         (53, _) | (_, 53) => match protocols::dns(payload) {
             Ok((_, dns)) => {
-                pp.add_named("DNS", dns);
+                pp.add_named("DNS", &dns);
+                state.apply_dns(eth, ip, &dns);
             }
             Err(_) => {
                 pp.add_data(payload);

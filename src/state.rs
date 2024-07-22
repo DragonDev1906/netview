@@ -6,7 +6,9 @@ use std::{
 
 use crate::{
     protocols::{
+        self,
         arp::{self, Arp},
+        dns::DNS,
         ethernet::Ethernet,
         ipv4::IPv4,
         tcp::TCP,
@@ -41,8 +43,8 @@ impl std::fmt::Debug for LinkFlag {
         if self.0 & Self::SENT_ARP_REQUEST.0 > 0 {
             list.entry(&"ARP");
         }
-        if self.0 & Self::SENT_PACKAGE.0 > 0 {
-            list.entry(&"PKT");
+        if self.0 & Self::SENT_DNS.0 > 0 {
+            list.entry(&"DNS");
         }
         list.finish()
     }
@@ -55,10 +57,6 @@ impl Display for LinkFlag {
             write!(f, "ARP")?;
             prefix = " ";
         }
-        if self.0 & LinkFlag::SENT_PACKAGE.0 > 0 {
-            write!(f, "{prefix}PKG")?;
-            prefix = " ";
-        }
         if self.0 & LinkFlag::SENT_DNS.0 > 0 {
             write!(f, "{prefix}DNS")?;
         }
@@ -68,8 +66,7 @@ impl Display for LinkFlag {
 
 impl LinkFlag {
     pub const SENT_ARP_REQUEST: LinkFlag = LinkFlag(0x0001);
-    pub const SENT_PACKAGE: LinkFlag = LinkFlag(0x0002);
-    pub const SENT_DNS: LinkFlag = LinkFlag(0x0004);
+    pub const SENT_DNS: LinkFlag = LinkFlag(0x0002);
 }
 
 impl std::ops::BitOr for LinkFlag {
@@ -113,7 +110,7 @@ pub struct LinkData {
 #[derive(Debug, Default)]
 pub struct NodeData {
     pub arp_self_request: bool,
-    // dns_requests: HashSet<String>,
+    pub dns_requests: HashSet<protocols::dns::Query>,
 }
 
 // Put those in a separate module so it's not as easy to use wrong.
@@ -123,7 +120,7 @@ mod links {
 
     use super::Identity;
 
-    #[derive(Debug, Hash, PartialEq, Eq, Clone, Copy)]
+    #[derive(Debug, Hash, PartialEq, Eq, Clone, Copy, PartialOrd, Ord)]
     pub struct LinkKey {
         pub source: Identity,
         pub dest: Identity,
@@ -153,7 +150,7 @@ mod links {
         }
     }
 
-    #[derive(Debug, Hash, PartialEq, Eq)]
+    #[derive(Debug, Hash, PartialEq, Eq, PartialOrd, Ord, Copy, Clone)]
     pub struct LinkKeyNoDirection(Identity, Identity);
 
     impl LinkKeyNoDirection {
@@ -196,14 +193,21 @@ impl Display for State {
         for (identity, node) in &self.nodes {
             writeln!(f, "{identity:?}")?;
             writeln!(f, "    arp_self_request={}", node.arp_self_request)?;
+            for query in &node.dns_requests {
+                writeln!(f, "    dns: {query}")?;
+            }
         }
-        for (key, link) in &self.links {
+        let mut links: Vec<_> = self.links.iter().collect();
+        links.sort_by_key(|(&k, _)| k);
+        for (key, link) in links {
             writeln!(f, "{} -> {}: {}", key.source, key.dest, link.flags)?;
             for proto in &link.protocols {
                 writeln!(f, "    {proto}")?;
             }
         }
-        for (key, link) in &self.links_no_direction {
+        let mut links_no_direction: Vec<_> = self.links_no_direction.iter().collect();
+        links_no_direction.sort_by_key(|(&k, _)| k);
+        for (key, link) in links_no_direction {
             writeln!(f, "{} <> {}: {}", key.left(), key.right(), link.flags)?;
             for proto in &link.protocols {
                 writeln!(f, "    {proto}")?;
@@ -235,7 +239,6 @@ impl State {
         if tcp.is_syn() && !tcp.is_ack() {
             // First packet => We know the direction
             let link = self.link(key);
-            link.flags |= LinkFlag::SENT_PACKAGE;
             // We only store the destination port, since the source port is
             // usually generated randomly and thus not useful for analysis.
             link.protocols.insert(Protocol::GenericTCP(tcp.dst_port));
@@ -247,7 +250,6 @@ impl State {
             }
 
             let link = self.link_no_direction(key.into());
-            link.flags |= LinkFlag::SENT_PACKAGE;
             // Since we don't know the direction it is useful to store both ports.
             link.protocols.insert(Protocol::GenericTCPUnknownDir(
                 tcp.dst_port.min(tcp.src_port),
@@ -286,6 +288,32 @@ impl State {
             // data we want is contained in the request), but we could use this
             // to check the validity of our state and log inconsistencies.
             arp::Opcode::Response => {}
+        }
+    }
+
+    pub fn apply_dns(&mut self, eth: &Ethernet, ip: &IPv4<'_>, dns: &DNS<'_>) {
+        match dns.response {
+            false => {
+                let key = (eth, ip).into();
+                let link = self.link(key);
+                link.flags |= LinkFlag::SENT_DNS;
+
+                // TODO: At the moment we don't really care which DNS server is
+                // asked which question. That might be an interesting thing to
+                // analyze, for example identifying a nodes configuration based
+                // on if they distribute DNS requests roughly equally, or to
+                // identify applications that use a different DNS configuration
+                // than the OS.
+
+                let node = self.node(key.source);
+                for q in &dns.questions {
+                    node.dns_requests.insert(q.clone());
+                }
+            }
+            true => {
+                // TODO: Store dns responses in a (reverse) lookup so we can go
+                // from IP to name without sending requests.
+            }
         }
     }
 }
