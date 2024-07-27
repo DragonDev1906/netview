@@ -10,7 +10,7 @@ pub struct UDP {
 
 impl Display for UDP {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}->{}", self.src_port, self.dst_port)
+        write!(f, "{}\x1b[90m->\x1b[0m{}", self.src_port, self.dst_port)
     }
 }
 
