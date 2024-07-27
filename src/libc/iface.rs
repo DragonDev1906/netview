@@ -96,6 +96,7 @@ impl Drop for IfAddrsList {
 
 #[derive(Debug)]
 pub struct IfAddr {
+    #[allow(dead_code)]
     pub name: String,
     pub addr: Address,
 }

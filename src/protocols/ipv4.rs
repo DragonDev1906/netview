@@ -21,9 +21,8 @@ pub struct IPv4<'a> {
     pub options: &'a [u8],
 }
 
-impl core::fmt::Display for IPv4<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}->{}", self.src_addr, self.dst_addr)?;
+impl IPv4<'_> {
+    pub(crate) fn fmt_details(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         if self.dont_fragment {
             write!(f, " DF")?;
         }
@@ -37,6 +36,13 @@ impl core::fmt::Display for IPv4<'_> {
             write!(f, " options={}", self.options.encode_hex::<String>())?;
         }
         Ok(())
+    }
+}
+
+impl core::fmt::Display for IPv4<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}->{}", self.src_addr, self.dst_addr)?;
+        self.fmt_details(f)
     }
 }
 

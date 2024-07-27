@@ -5,6 +5,7 @@ use std::{
 };
 
 use crate::{
+    ifaware,
     libc::iface::{Address, IfAddr},
     protocols::{
         self,
@@ -26,64 +27,12 @@ pub enum Identity {
     // MacOnly(MacAddr),
 }
 
-#[derive(Debug)]
-pub enum IdentityWithIfKnowledge {
-    Ipv4 {
-        mac: MacAddr,
-        ip: Ipv4Addr,
-        my_mac: bool,
-        my_ip: bool,
-    },
-    Ipv4Only {
-        ip: Ipv4Addr,
-        my_ip: bool,
-    },
-}
-
-impl IdentityWithIfKnowledge {
-    pub fn new(ident: Identity, my_ifaces: &HashSet<Address>) -> Self {
-        match ident {
-            Identity::Ipv4 { mac, ip } => Self::Ipv4 {
-                mac,
-                ip,
-                my_mac: my_ifaces.contains(&Address::Mac(mac)),
-                my_ip: my_ifaces.contains(&Address::Ipv4(ip)),
-            },
-            Identity::Ipv4Only(ip) => Self::Ipv4Only {
-                ip,
-                my_ip: my_ifaces.contains(&Address::Ipv4(ip)),
-            },
-        }
-    }
-}
-
+// TODO: Remove?
 impl Display for Identity {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Identity::Ipv4 { mac, ip } => write!(f, "\x1b[90m{mac}_\x1b[0m{ip}"),
             Identity::Ipv4Only(ip) => ip.fmt(f),
-        }
-    }
-}
-
-impl Display for IdentityWithIfKnowledge {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            IdentityWithIfKnowledge::Ipv4 { mac, ip, my_ip, .. } => {
-                write!(f, "\x1b[90m{mac}_")?;
-                if *my_ip {
-                    write!(f, "\x1b[36m{ip}\x1b[0m")
-                } else {
-                    write!(f, "\x1b[0m{ip}")
-                }
-            }
-            IdentityWithIfKnowledge::Ipv4Only { ip, my_ip } => {
-                if *my_ip {
-                    write!(f, "\x1b[36m{ip}\x1b[0m")
-                } else {
-                    ip.fmt(f)
-                }
-            }
         }
     }
 }
@@ -269,8 +218,8 @@ impl Display for State {
             writeln!(
                 f,
                 "{} -> {}: {}",
-                IdentityWithIfKnowledge::new(key.source, &self.ifaces),
-                IdentityWithIfKnowledge::new(key.dest, &self.ifaces),
+                ifaware::identity(key.source, &self.ifaces),
+                ifaware::identity(key.dest, &self.ifaces),
                 link.flags
             )?;
             for proto in &link.protocols {
@@ -283,8 +232,8 @@ impl Display for State {
             writeln!(
                 f,
                 "{} <> {}: {}",
-                IdentityWithIfKnowledge::new(key.left(), &self.ifaces),
-                IdentityWithIfKnowledge::new(key.right(), &self.ifaces),
+                ifaware::identity(key.left(), &self.ifaces),
+                ifaware::identity(key.right(), &self.ifaces),
                 link.flags
             )?;
             for proto in &link.protocols {
@@ -345,7 +294,7 @@ impl State {
     pub fn apply_arp(&mut self, eth: &Ethernet, arp: &Arp<'_>) {
         match arp.opcode {
             arp::Opcode::Request => {
-                if eth.src_mac != arp.src_hw_addr {
+                if eth.src_mac.0 != arp.src_hw_addr {
                     println!("UNUSUAL: Arp src MAC != eth MAC");
                 }
                 // ARP isn't used with IPv6 (note that this can break in unusual networks)

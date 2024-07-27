@@ -6,24 +6,20 @@ use nom::{
     IResult,
 };
 
-use crate::fmt_mac;
+use crate::MacAddr;
 
 use super::Ethertype;
 
 #[derive(Debug)]
 pub struct Ethernet {
-    pub dst_mac: [u8; 6],
-    pub src_mac: [u8; 6],
+    pub dst_mac: MacAddr,
+    pub src_mac: MacAddr,
     pub vlan_tag: Option<u16>,
     pub ethertype: Ethertype,
 }
 
-impl core::fmt::Display for Ethernet {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        fmt_mac(f, self.src_mac)?;
-        write!(f, "->")?;
-        fmt_mac(f, self.dst_mac)?;
-
+impl Ethernet {
+    pub(crate) fn fmt_details(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         if let Some(vlan_tag) = self.vlan_tag {
             let priority = (vlan_tag >> 13) & 0x7;
             let drop_eligible = (vlan_tag >> 12) & 0x1;
@@ -48,6 +44,15 @@ impl core::fmt::Display for Ethernet {
             }
         }
         Ok(())
+    }
+}
+
+// TODO: Remove?
+impl core::fmt::Display for Ethernet {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}->{}", self.src_mac, self.dst_mac)?;
+
+        self.fmt_details(f)
     }
 }
 
@@ -79,8 +84,8 @@ pub fn ethernet(i: &[u8]) -> IResult<&[u8], Ethernet> {
     Ok((
         payload,
         Ethernet {
-            dst_mac,
-            src_mac,
+            dst_mac: MacAddr(dst_mac),
+            src_mac: MacAddr(src_mac),
             vlan_tag,
             ethertype,
         },

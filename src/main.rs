@@ -12,6 +12,7 @@ mod libc {
     // Safe wrapper around raw sockets.
     pub mod raw_socket;
 }
+mod ifaware;
 mod protocols;
 mod state;
 
@@ -111,7 +112,7 @@ fn main() {
 
         let mut pp = ProtoPrinter::new();
         pp.iface(pkt.ifindex);
-        pp.add(&eth);
+        pp.add(ifaware::ethernet(&eth, &state.ifaces));
 
         match eth.ethertype {
             Ethertype::EtherType(0x0806) => {
@@ -121,7 +122,7 @@ fn main() {
             }
             Ethertype::EtherType(0x0800) => {
                 let (payload, ipv4) = protocols::ipv4(payload).unwrap();
-                pp.add_named(eth.ethertype, &ipv4);
+                pp.add_named(eth.ethertype, ifaware::ipv4(&ipv4, &state.ifaces));
                 if ipv4.more_fragments || ipv4.fragment_offset > 0 {
                     // We could partially process this data, but at the moment
                     // the parsing implementation doesn't support that.
