@@ -1,6 +1,7 @@
 use std::fmt::{Display, Write};
 
 use hex::ToHex;
+use protocols::ipv4::ReconstructedPayload;
 use protocols::{ethernet::Ethernet, ipv4::IPv4, Ethertype};
 use state::State;
 
@@ -98,6 +99,7 @@ impl From<[u8; 6]> for MacAddr {
 
 fn main() {
     let mut state = State::default();
+    let mut ipv4_reconstructor = crate::protocols::ipv4::Reconstructor::default();
 
     let addrs = interface_addresses();
     dbg!(&addrs);
@@ -107,7 +109,6 @@ fn main() {
     dbg!(&s);
     loop {
         let pkt = s.recv().unwrap();
-        // dbg!(&pkt.protocol);
         let (payload, eth) = protocols::ethernet(&pkt.data).unwrap();
 
         let mut pp = ProtoPrinter::new();
@@ -123,24 +124,15 @@ fn main() {
             Ethertype::EtherType(0x0800) => {
                 let (payload, ipv4) = protocols::ipv4(payload).unwrap();
                 pp.add_named(eth.ethertype, ifaware::ipv4(&ipv4, &state.ifaces));
-                if ipv4.more_fragments || ipv4.fragment_offset > 0 {
-                    // We could partially process this data, but at the moment
-                    // the parsing implementation doesn't support that.
-                    //
-                    // TODO: Reassemble fragments and print once complete.
-                    pp.add_data(payload);
-                    pp.print();
-                    continue;
-                }
-                match ipv4.protocol.0 {
-                    0x06 => {
-                        let (payload, tcp) = protocols::tcp(payload).unwrap();
-                        pp.add_named(ipv4.protocol, &tcp);
-                        pp.add_data(payload);
-                        state.apply_generic_tcp(&eth, &ipv4, &tcp);
+
+                match ipv4_reconstructor.reconstruct(&ipv4, payload) {
+                    ReconstructedPayload::NotFragmented(payload) => {
+                        handle_ipv4(&mut pp, &mut state, &eth, &ipv4, payload)
                     }
-                    0x11 => handle_udp(&mut pp, &mut state, &eth, &ipv4, payload),
-                    _ => {
+                    ReconstructedPayload::Finished(payload) => {
+                        handle_ipv4(&mut pp, &mut state, &eth, &ipv4, &payload)
+                    }
+                    ReconstructedPayload::Incomplete | ReconstructedPayload::MissingStart => {
                         pp.add_named_data(ipv4.protocol, payload);
                     }
                 }
@@ -154,6 +146,28 @@ fn main() {
         }
         pp.print();
         // println!("{state}");
+    }
+}
+
+// Expects reconstruted payload
+fn handle_ipv4(
+    pp: &mut ProtoPrinter,
+    state: &mut State,
+    eth: &Ethernet,
+    ipv4: &IPv4<'_>,
+    payload: &[u8],
+) {
+    match ipv4.protocol.0 {
+        0x06 => {
+            let (payload, tcp) = protocols::tcp(payload).unwrap();
+            pp.add_named(ipv4.protocol, &tcp);
+            pp.add_data(payload);
+            state.apply_generic_tcp(&eth, &ipv4, &tcp);
+        }
+        0x11 => handle_udp(pp, state, &eth, &ipv4, payload),
+        _ => {
+            pp.add_named_data(ipv4.protocol, payload);
+        }
     }
 }
 

@@ -164,6 +164,8 @@ impl RawSocket {
     pub fn recv(&mut self) -> io::Result<Packet> {
         // Not sure if that's a good size. Normal packets should be less than
         // 1600 bytes, if the network uses jumbopackets this is too low.
+        //
+        // TODO: This breaks for Jumbo-frames and large loopback packets
         const RECV_BUF_SIZE: usize = 1600;
         let mut buf = [0u8; RECV_BUF_SIZE];
         let mut src_addr = SockAddrLL::default();

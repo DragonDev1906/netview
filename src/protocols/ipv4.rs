@@ -1,4 +1,7 @@
-use std::net::Ipv4Addr;
+use std::{
+    collections::{hash_map::Entry, HashMap},
+    net::Ipv4Addr,
+};
 
 use hex::ToHex;
 use nom::{
@@ -19,6 +22,23 @@ pub struct IPv4<'a> {
     pub more_fragments: bool,
     pub fragment_offset: u16,
     pub options: &'a [u8],
+}
+
+#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
+pub struct IPv4ReconstructKey {
+    pub src_addr: Ipv4Addr,
+    pub dst_addr: Ipv4Addr,
+    pub protocol: IpProtocol,
+}
+
+impl From<&IPv4<'_>> for IPv4ReconstructKey {
+    fn from(v: &IPv4<'_>) -> Self {
+        Self {
+            src_addr: v.src_addr,
+            dst_addr: v.dst_addr,
+            protocol: v.protocol,
+        }
+    }
 }
 
 impl IPv4<'_> {
@@ -81,4 +101,51 @@ pub fn ipv4(i: &[u8]) -> IResult<&[u8], IPv4<'_>> {
             options,
         },
     ))
+}
+
+#[derive(Debug, Default)]
+pub struct Reconstructor {
+    partial_packets: HashMap<IPv4ReconstructKey, Vec<u8>>,
+}
+
+impl Reconstructor {
+    pub fn reconstruct<'a>(
+        &mut self,
+        ip: &IPv4<'_>,
+        payload: &'a [u8],
+    ) -> ReconstructedPayload<'a> {
+        // TODO: Could be interesting to look for packets that are fragemnted
+        // and have the DoNotFragment flag.
+
+        // Fast path, as most packets are not fragmented
+        if ip.fragment_offset == 0 && !ip.more_fragments {
+            return ReconstructedPayload::NotFragmented(payload);
+        }
+        let entry = self.partial_packets.entry(ip.into());
+        match (ip.fragment_offset == 0, ip.more_fragments, entry) {
+            (true, true, Entry::Occupied(_)) => todo!(), // Invalid package
+            (true, true, Entry::Vacant(e)) => {
+                e.insert(payload.to_vec());
+                ReconstructedPayload::Incomplete
+            }
+            (true, false, _) => unreachable!(), // Handled by fast path
+            (false, true, Entry::Occupied(mut e)) => {
+                e.get_mut().extend_from_slice(payload);
+                ReconstructedPayload::Incomplete
+            }
+            (false, _, Entry::Vacant(_)) => ReconstructedPayload::MissingStart,
+            (false, false, Entry::Occupied(e)) => {
+                let mut data = e.remove();
+                data.extend_from_slice(payload);
+                ReconstructedPayload::Finished(data)
+            }
+        }
+    }
+}
+
+pub enum ReconstructedPayload<'a> {
+    NotFragmented(&'a [u8]),
+    Finished(Vec<u8>),
+    Incomplete,
+    MissingStart,
 }

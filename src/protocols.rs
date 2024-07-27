@@ -9,7 +9,7 @@ pub enum Ethertype {
 }
 
 // See https://en.wikipedia.org/wiki/List_of_IP_protocol_numbers
-#[derive(Debug, Copy, Clone)]
+#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct IpProtocol(pub u8);
 
 macro_rules! protocols {
