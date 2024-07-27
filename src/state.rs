@@ -5,6 +5,7 @@ use std::{
 };
 
 use crate::{
+    libc::iface::{Address, IfAddr},
     protocols::{
         self,
         arp::{self, Arp},
@@ -25,11 +26,64 @@ pub enum Identity {
     // MacOnly(MacAddr),
 }
 
+#[derive(Debug)]
+pub enum IdentityWithIfKnowledge {
+    Ipv4 {
+        mac: MacAddr,
+        ip: Ipv4Addr,
+        my_mac: bool,
+        my_ip: bool,
+    },
+    Ipv4Only {
+        ip: Ipv4Addr,
+        my_ip: bool,
+    },
+}
+
+impl IdentityWithIfKnowledge {
+    pub fn new(ident: Identity, my_ifaces: &HashSet<Address>) -> Self {
+        match ident {
+            Identity::Ipv4 { mac, ip } => Self::Ipv4 {
+                mac,
+                ip,
+                my_mac: my_ifaces.contains(&Address::Mac(mac)),
+                my_ip: my_ifaces.contains(&Address::Ipv4(ip)),
+            },
+            Identity::Ipv4Only(ip) => Self::Ipv4Only {
+                ip,
+                my_ip: my_ifaces.contains(&Address::Ipv4(ip)),
+            },
+        }
+    }
+}
+
 impl Display for Identity {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Identity::Ipv4 { mac, ip } => write!(f, "{mac}_{ip}"),
+            Identity::Ipv4 { mac, ip } => write!(f, "\x1b[90m{mac}_\x1b[0m{ip}"),
             Identity::Ipv4Only(ip) => ip.fmt(f),
+        }
+    }
+}
+
+impl Display for IdentityWithIfKnowledge {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            IdentityWithIfKnowledge::Ipv4 { mac, ip, my_ip, .. } => {
+                write!(f, "\x1b[90m{mac}_")?;
+                if *my_ip {
+                    write!(f, "\x1b[36m{ip}\x1b[0m")
+                } else {
+                    write!(f, "\x1b[0m{ip}")
+                }
+            }
+            IdentityWithIfKnowledge::Ipv4Only { ip, my_ip } => {
+                if *my_ip {
+                    write!(f, "\x1b[36m{ip}\x1b[0m")
+                } else {
+                    ip.fmt(f)
+                }
+            }
         }
     }
 }
@@ -110,6 +164,7 @@ pub struct LinkData {
 #[derive(Debug, Default)]
 pub struct NodeData {
     pub arp_self_request: bool,
+    // TODO: Probably makes sense to store the ttl for these (and last accessed time).
     pub dns_requests: HashSet<protocols::dns::Query>,
 }
 
@@ -161,11 +216,11 @@ mod links {
                 Self(b, a)
             }
         }
-        pub fn left(&self) -> &Identity {
-            &self.0
+        pub fn left(&self) -> Identity {
+            self.0
         }
-        pub fn right(&self) -> &Identity {
-            &self.1
+        pub fn right(&self) -> Identity {
+            self.1
         }
     }
 
@@ -180,6 +235,11 @@ pub use links::{LinkKey, LinkKeyNoDirection};
 
 #[derive(Debug, Default)]
 pub struct State {
+    // Mapping from MAC or IP to interface name, only contains our own
+    // interfaces. It could be useful to store which interface an address
+    // belongs to here, but (as far as I know) multiple interfaces can have the
+    // same address (e.g. when given by DHCP).
+    pub ifaces: HashSet<Address>,
     // All nodes (MAC+IP) we have seen communicate on the network.
     pub nodes: HashMap<Identity, NodeData>,
     pub links: HashMap<LinkKey, LinkData>,
@@ -190,6 +250,12 @@ pub struct State {
 // than Debug.
 impl Display for State {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.ifaces.len() > 0 {
+            writeln!(f, "My Interfaces")?;
+        }
+        for addr in &self.ifaces {
+            writeln!(f, "    {addr:?}")?;
+        }
         for (identity, node) in &self.nodes {
             writeln!(f, "{identity:?}")?;
             writeln!(f, "    arp_self_request={}", node.arp_self_request)?;
@@ -200,7 +266,13 @@ impl Display for State {
         let mut links: Vec<_> = self.links.iter().collect();
         links.sort_by_key(|(&k, _)| k);
         for (key, link) in links {
-            writeln!(f, "{} -> {}: {}", key.source, key.dest, link.flags)?;
+            writeln!(
+                f,
+                "{} -> {}: {}",
+                IdentityWithIfKnowledge::new(key.source, &self.ifaces),
+                IdentityWithIfKnowledge::new(key.dest, &self.ifaces),
+                link.flags
+            )?;
             for proto in &link.protocols {
                 writeln!(f, "    {proto}")?;
             }
@@ -208,7 +280,13 @@ impl Display for State {
         let mut links_no_direction: Vec<_> = self.links_no_direction.iter().collect();
         links_no_direction.sort_by_key(|(&k, _)| k);
         for (key, link) in links_no_direction {
-            writeln!(f, "{} <> {}: {}", key.left(), key.right(), link.flags)?;
+            writeln!(
+                f,
+                "{} <> {}: {}",
+                IdentityWithIfKnowledge::new(key.left(), &self.ifaces),
+                IdentityWithIfKnowledge::new(key.right(), &self.ifaces),
+                link.flags
+            )?;
             for proto in &link.protocols {
                 writeln!(f, "    {proto}")?;
             }
@@ -226,6 +304,12 @@ impl State {
     }
     fn node(&mut self, key: Identity) -> &mut NodeData {
         self.nodes.entry(key).or_default()
+    }
+
+    pub fn apply_iface_addrs(&mut self, addrs: &[IfAddr]) {
+        for a in addrs {
+            self.ifaces.insert(a.addr);
+        }
     }
 
     pub fn apply_generic_tcp(&mut self, eth: &Ethernet, ip: &IPv4<'_>, tcp: &TCP<'_>) {

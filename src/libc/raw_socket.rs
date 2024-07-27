@@ -2,46 +2,14 @@
 
 use std::{fmt::Debug, io};
 
-use libc::SockAddrLL;
+use crate::libc::c::SockAddrLL;
 
-mod libc {
-    #[derive(Default, Debug)]
-    #[repr(C)]
-    pub struct SockAddrLL {
-        pub family: u16,   // Always AF_PACKET
-        pub protocol: u16, // Physical-layer protocol
-        pub ifindex: u32,  // Interface number
-        pub hatype: u16,   // ARP hardware type
-        pub pkttype: u8,   // Packet type
-        pub halen: u8,     // Length of address
-        pub addr: [u8; 8], // Physical-layer address
-    }
-
-    extern "C" {
-        pub fn __errno_location() -> *mut i32;
-        pub fn socket(domain: i32, ty: i32, protocol: i32) -> i32;
-        pub fn close(filedes: i32) -> i32;
-        pub fn recvfrom(
-            sockfd: i32,
-            buf: *mut u8,
-            len: usize,
-            flags: i32,
-            src_addr: *mut SockAddrLL, // Nullable (Can be a different layout for non-raw sockets)
-            addrlen: *mut u32,         // Nullable
-        ) -> isize;
-
-    }
-}
-
-const AF_PACKET: u16 = 17;
-// const SOCK_DGRAM: i32 = 2;
-const SOCK_RAW: u16 = 3;
-const ETH_P_ALL: u16 = 0x0003;
+use super::c::{self, AF_PACKET, ETH_P_ALL, SOCK_RAW};
 
 /// Helper function for reading (and resetting) the error after a call to libc.
 fn errno_read_and_reset() -> io::Error {
     let code = unsafe {
-        let errno = libc::__errno_location();
+        let errno = c::__errno_location();
         if errno.is_null() {
             panic!("Could not read errno")
         }
@@ -183,7 +151,7 @@ impl RawSocket {
         let protocol = ETH_P_ALL.to_be().into();
         // When using SOCK_DGRAM we don't know the destination MAC (relevant in
         // promisceus mode).
-        let fd = unsafe { libc::socket(AF_PACKET.into(), SOCK_RAW.into(), protocol) };
+        let fd = unsafe { c::socket(AF_PACKET.into(), SOCK_RAW.into(), protocol) };
         if fd < 0 {
             Err(errno_read_and_reset())
         } else {
@@ -201,7 +169,7 @@ impl RawSocket {
         let mut src_addr = SockAddrLL::default();
         // let buf_ptr = &mut buf;
         let bytes_received = unsafe {
-            libc::recvfrom(
+            c::recvfrom(
                 self.fd,
                 buf.as_mut_ptr(),
                 buf.len(),
@@ -235,7 +203,7 @@ impl RawSocket {
 
 impl Drop for RawSocket {
     fn drop(&mut self) {
-        let res = unsafe { libc::close(self.fd) };
+        let res = unsafe { c::close(self.fd) };
         if res != 0 {
             // Drop doesn't have a way to handle failiures, so we just log it
             println!(

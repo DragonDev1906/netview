@@ -4,12 +4,19 @@ use hex::ToHex;
 use protocols::{ethernet::Ethernet, ipv4::IPv4, Ethertype};
 use state::State;
 
-use crate::raw_socket::RawSocket;
-
-mod iface;
+mod libc {
+    // Functions from the C stdlib and relevant types/constants.
+    mod c;
+    // Safe wrapper around anything related to interfaces.
+    pub mod iface;
+    // Safe wrapper around raw sockets.
+    pub mod raw_socket;
+}
 mod protocols;
-mod raw_socket;
 mod state;
+
+use libc::iface::interface_addresses;
+use libc::raw_socket::RawSocket;
 
 // About promisceus mode (C): https://stackoverflow.com/questions/114804/reading-from-a-promiscuous-network-device
 
@@ -19,8 +26,9 @@ impl ProtoPrinter {
     fn new() -> Self {
         Self(String::new())
     }
+    // TODO: Cache this
     fn iface(&mut self, ifindex: u32) -> &mut Self {
-        let ifname = iface::index2name(ifindex).unwrap_or_else(|| ifindex.to_string());
+        let ifname = libc::iface::index2name(ifindex).unwrap_or_else(|| ifindex.to_string());
         write!(self.0, "\x1b[1;92m{ifname}\t\x1b[0m").expect("Write to string to not fail");
         self
     }
@@ -90,6 +98,10 @@ impl From<[u8; 6]> for MacAddr {
 fn main() {
     let mut state = State::default();
 
+    let addrs = interface_addresses();
+    dbg!(&addrs);
+    state.apply_iface_addrs(&addrs);
+
     let mut s = RawSocket::open().unwrap();
     dbg!(&s);
     loop {
@@ -110,6 +122,15 @@ fn main() {
             Ethertype::EtherType(0x0800) => {
                 let (payload, ipv4) = protocols::ipv4(payload).unwrap();
                 pp.add_named(eth.ethertype, &ipv4);
+                if ipv4.more_fragments || ipv4.fragment_offset > 0 {
+                    // We could partially process this data, but at the moment
+                    // the parsing implementation doesn't support that.
+                    //
+                    // TODO: Reassemble fragments and print once complete.
+                    pp.add_data(payload);
+                    pp.print();
+                    continue;
+                }
                 match ipv4.protocol.0 {
                     0x06 => {
                         let (payload, tcp) = protocols::tcp(payload).unwrap();
@@ -131,7 +152,7 @@ fn main() {
             }
         }
         pp.print();
-        println!("{state}");
+        // println!("{state}");
     }
 }
 
