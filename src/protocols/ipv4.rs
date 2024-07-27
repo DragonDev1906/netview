@@ -53,9 +53,9 @@ pub fn ipv4(i: &[u8]) -> IResult<&[u8], IPv4<'_>> {
 
     let version = (version_and_ihl & 0xf0) >> 4;
     let header_length = 4 * (version_and_ihl & 0x0f);
-    let _reserved = flags_fragmentoffset & 0x80;
-    let dont_fragment = flags_fragmentoffset & 0x40 != 0;
-    let more_fragments = flags_fragmentoffset & 0x20 != 0;
+    let _reserved = flags_fragmentoffset & 0x8000;
+    let dont_fragment = flags_fragmentoffset & 0x4000 != 0;
+    let more_fragments = flags_fragmentoffset & 0x2000 != 0;
     let fragment_offset = flags_fragmentoffset & 0x1fff;
 
     assert!(header_length >= 5 * 4);
