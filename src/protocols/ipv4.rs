@@ -53,7 +53,11 @@ impl IPv4<'_> {
             write!(f, " offset={}", self.fragment_offset)?;
         }
         if self.options.len() > 0 {
-            write!(f, " options={}", self.options.encode_hex::<String>())?;
+            write!(
+                f,
+                " options=\x1b[90m{}\x1b[0m",
+                self.options.encode_hex::<String>()
+            )?;
         }
         Ok(())
     }
