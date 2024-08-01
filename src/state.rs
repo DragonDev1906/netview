@@ -6,7 +6,7 @@ use std::{
 
 use crate::{
     ifaware,
-    libc::iface::{Address, IfAddr},
+    libc::iface::IfAddr,
     protocols::{
         self,
         arp::{self, Arp},
@@ -188,7 +188,7 @@ pub struct State {
     // interfaces. It could be useful to store which interface an address
     // belongs to here, but (as far as I know) multiple interfaces can have the
     // same address (e.g. when given by DHCP).
-    pub ifaces: HashSet<Address>,
+    pub ifaces: Vec<IfAddr>,
     // All nodes (MAC+IP) we have seen communicate on the network.
     pub nodes: HashMap<Identity, NodeData>,
     pub links: HashMap<LinkKey, LinkData>,
@@ -255,10 +255,8 @@ impl State {
         self.nodes.entry(key).or_default()
     }
 
-    pub fn apply_iface_addrs(&mut self, addrs: &[IfAddr]) {
-        for a in addrs {
-            self.ifaces.insert(a.addr);
-        }
+    pub fn overwrite_iface_addrs(&mut self, ifaces: Vec<IfAddr>) {
+        self.ifaces = ifaces
     }
 
     pub fn apply_generic_tcp(&mut self, eth: &Ethernet, ip: &IPv4<'_>, tcp: &TCP<'_>) {

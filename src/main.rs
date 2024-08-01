@@ -103,7 +103,7 @@ fn main() {
 
     let addrs = interface_addresses();
     dbg!(&addrs);
-    state.apply_iface_addrs(&addrs);
+    state.overwrite_iface_addrs(addrs);
 
     let mut s = RawSocket::open().unwrap();
     dbg!(&s);

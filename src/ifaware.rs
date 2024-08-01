@@ -1,7 +1,7 @@
-use std::{collections::HashSet, fmt::Display, net::Ipv4Addr};
+use std::{fmt::Display, net::Ipv4Addr};
 
 use crate::{
-    libc::iface::Address,
+    libc::iface::{Address, IfAddr},
     protocols::{ethernet::Ethernet, ipv4::IPv4},
     state::Identity,
     MacAddr,
@@ -12,24 +12,24 @@ pub enum IdentityWithIf {
     Ipv4 {
         mac: MacAddr,
         ip: Ipv4Addr,
-        my_ip: bool,
+        ip_kind: AddressKind,
     },
     Ipv4Only {
         ip: Ipv4Addr,
-        my_ip: bool,
+        ip_kind: AddressKind,
     },
 }
 
-pub fn identity(ident: Identity, my_ifaces: &HashSet<Address>) -> IdentityWithIf {
+pub fn identity(ident: Identity, ifaces: &[IfAddr]) -> IdentityWithIf {
     match ident {
         Identity::Ipv4 { mac, ip } => IdentityWithIf::Ipv4 {
             mac,
             ip,
-            my_ip: my_ifaces.contains(&Address::Ipv4(ip)),
+            ip_kind: ipv4kind(ip, ifaces),
         },
         Identity::Ipv4Only(ip) => IdentityWithIf::Ipv4Only {
             ip,
-            my_ip: my_ifaces.contains(&Address::Ipv4(ip)),
+            ip_kind: ipv4kind(ip, ifaces),
         },
     }
 }
@@ -37,20 +37,16 @@ pub fn identity(ident: Identity, my_ifaces: &HashSet<Address>) -> IdentityWithIf
 impl Display for IdentityWithIf {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            IdentityWithIf::Ipv4 { mac, ip, my_ip, .. } => {
+            IdentityWithIf::Ipv4 {
+                mac, ip, ip_kind, ..
+            } => {
                 write!(f, "\x1b[90m{mac}_")?;
-                if *my_ip {
-                    write!(f, "\x1b[36m{ip}\x1b[0m")
-                } else {
-                    write!(f, "\x1b[0m{ip}")
-                }
+                highlight_address(f, *ip_kind, ip)?;
+                write!(f, "\x1b[0m")
             }
-            IdentityWithIf::Ipv4Only { ip, my_ip } => {
-                if *my_ip {
-                    write!(f, "\x1b[36m{ip}\x1b[0m")
-                } else {
-                    ip.fmt(f)
-                }
+            IdentityWithIf::Ipv4Only { ip, ip_kind } => {
+                highlight_address(f, *ip_kind, ip)?;
+                write!(f, "\x1b[0m")
             }
         }
     }
@@ -59,33 +55,24 @@ impl Display for IdentityWithIf {
 #[derive(Debug)]
 pub struct EthernetWithIf<'a> {
     pub eth: &'a Ethernet,
-    my_src: bool,
-    my_dst: bool,
+    src_kind: AddressKind,
+    dst_kind: AddressKind,
 }
 
-pub fn ethernet<'a>(eth: &'a Ethernet, my_ifaces: &HashSet<Address>) -> EthernetWithIf<'a> {
-    let my_src = my_ifaces.contains(&Address::Mac(eth.src_mac));
-    let my_dst = my_ifaces.contains(&Address::Mac(eth.dst_mac));
+pub fn ethernet<'a>(eth: &'a Ethernet, ifaces: &[IfAddr]) -> EthernetWithIf<'a> {
     EthernetWithIf {
         eth,
-        my_src,
-        my_dst,
+        src_kind: ethkind(eth.src_mac, ifaces),
+        dst_kind: ethkind(eth.dst_mac, ifaces),
     }
 }
 
 impl core::fmt::Display for EthernetWithIf<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        if self.my_src {
-            write!(f, "\x1b[36m{}", self.eth.src_mac)?;
-        } else {
-            self.eth.src_mac.fmt(f)?;
-        }
+        highlight_address(f, self.src_kind, self.eth.src_mac)?;
         write!(f, "\x1b[90m->")?;
-        if self.my_dst {
-            write!(f, "\x1b[36m{}\x1b[0m", self.eth.dst_mac)?;
-        } else {
-            write!(f, "\x1b[0m{}", self.eth.dst_mac)?;
-        }
+        highlight_address(f, self.dst_kind, self.eth.dst_mac)?;
+        write!(f, "\x1b[0m")?;
 
         self.eth.fmt_details(f)
     }
@@ -94,29 +81,92 @@ impl core::fmt::Display for EthernetWithIf<'_> {
 #[derive(Debug)]
 pub struct Ipv4WithIf<'a> {
     pub ip: &'a IPv4<'a>,
-    pub my_src: bool,
-    pub my_dst: bool,
+    pub src_kind: AddressKind,
+    pub dst_kind: AddressKind,
 }
 
-pub fn ipv4<'a>(ip: &'a IPv4, my_ifaces: &HashSet<Address>) -> Ipv4WithIf<'a> {
-    let my_src = my_ifaces.contains(&Address::Ipv4(ip.src_addr));
-    let my_dst = my_ifaces.contains(&Address::Ipv4(ip.dst_addr));
-    Ipv4WithIf { ip, my_src, my_dst }
+// Sorted by importance
+#[derive(Debug, PartialEq, PartialOrd, Eq, Ord, Copy, Clone)]
+pub enum AddressKind {
+    Other,     // Any other address
+    Local,     // Someone on my subnet has that address
+    Mine,      // I have that address
+    Broadcast, // Broadcast of my subnet
+}
+
+fn ipv4kind_inner(address: Ipv4Addr, ifaddr: &IfAddr) -> AddressKind {
+    if let Address::Ipv4 { addr, netmask } = ifaddr.addr {
+        if address == addr {
+            AddressKind::Mine
+        } else if (address | netmask).is_broadcast() {
+            AddressKind::Broadcast
+        } else if address & netmask == addr & netmask {
+            AddressKind::Local
+        } else {
+            AddressKind::Other
+        }
+    } else {
+        AddressKind::Other
+    }
+}
+fn ipv4kind(ip: Ipv4Addr, ifaces: &[IfAddr]) -> AddressKind {
+    let mut kind = AddressKind::Other;
+    for iface in ifaces {
+        kind = kind.max(ipv4kind_inner(ip, iface));
+    }
+    kind
+}
+fn ethkind_inner(address: MacAddr, ifaddr: &IfAddr) -> AddressKind {
+    if let Address::Mac { addr } = ifaddr.addr {
+        if address == addr {
+            AddressKind::Mine
+        } else if address.0 == [0xff; 6] {
+            AddressKind::Broadcast
+        } else {
+            AddressKind::Other
+        }
+    } else {
+        AddressKind::Other
+    }
+}
+fn ethkind(address: MacAddr, ifaces: &[IfAddr]) -> AddressKind {
+    let mut kind = AddressKind::Other;
+    for iface in ifaces {
+        kind = kind.max(ethkind_inner(address, iface));
+    }
+    kind
+}
+
+// Note: This does highlight the case when we receive something on the wrong
+// interface, as this code is (currently) not aware of which interface this
+// address was received on. Might be worth adding that functionality though.
+pub fn ipv4<'a>(ip: &'a IPv4, ifaces: &[IfAddr]) -> Ipv4WithIf<'a> {
+    Ipv4WithIf {
+        ip,
+        src_kind: ipv4kind(ip.src_addr, ifaces),
+        dst_kind: ipv4kind(ip.dst_addr, ifaces),
+    }
+}
+
+fn highlight_address<A: Display>(
+    f: &mut std::fmt::Formatter<'_>,
+    kind: AddressKind,
+    addr: A,
+) -> std::fmt::Result {
+    match kind {
+        AddressKind::Other => write!(f, "\x1b[0m{}", addr),
+        AddressKind::Local => write!(f, "\x1b[95m{}", addr),
+        AddressKind::Mine => write!(f, "\x1b[93m{}", addr),
+        AddressKind::Broadcast => write!(f, "\x1b[96m{}", addr),
+    }
 }
 
 impl core::fmt::Display for Ipv4WithIf<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        if self.my_src {
-            write!(f, "\x1b[36m{}", self.ip.src_addr)?;
-        } else {
-            self.ip.src_addr.fmt(f)?;
-        }
+        highlight_address(f, self.src_kind, self.ip.src_addr)?;
         write!(f, "\x1b[90m->")?;
-        if self.my_dst {
-            write!(f, "\x1b[36m{}\x1b[0m", self.ip.dst_addr)?;
-        } else {
-            write!(f, "\x1b[0m{}", self.ip.dst_addr)?;
-        }
+        highlight_address(f, self.dst_kind, self.ip.dst_addr)?;
+        write!(f, "\x1b[0m")?;
 
         self.ip.fmt_details(f)
     }

@@ -40,15 +40,21 @@ pub fn interface_addresses() -> Vec<IfAddr> {
         let addr = match family {
             AF_INET => {
                 let addr = unsafe { (c.addr as *const SockAddrInet4).as_ref() }.unwrap();
-                dbg!(&name, &addr);
+                let netmask = unsafe { (c.netmask as *const SockAddrInet4).as_ref() }.unwrap();
+                dbg!(&name, &addr, &netmask);
                 // TODO: I'm not sure what addr.port does, might be useful
-                Address::Ipv4(addr.addr.into())
+                Address::Ipv4 {
+                    addr: addr.addr.into(),
+                    netmask: netmask.addr.into(),
+                }
             }
             AF_INET6 => {
                 let addr = unsafe { (c.addr as *const SockAddrInet6).as_ref() }.unwrap();
                 dbg!(&name, &addr);
                 // TODO: I'm not sure what addr.port does, might be useful
-                Address::Ipv6(addr.addr.into())
+                Address::Ipv6 {
+                    addr: addr.addr.into(),
+                }
             }
             AF_PACKET => {
                 let addr = unsafe { (c.addr as *const SockAddrLL).as_ref() }.unwrap();
@@ -58,7 +64,9 @@ pub fn interface_addresses() -> Vec<IfAddr> {
                     addr.halen, 6,
                     "Currently only supports/expects mac addresses"
                 );
-                Address::Mac(MacAddr(addr.addr[..6].try_into().unwrap()))
+                Address::Mac {
+                    addr: MacAddr(addr.addr[..6].try_into().unwrap()),
+                }
             }
             x => {
                 println!("Unknown address: {x}");
@@ -94,16 +102,23 @@ impl Drop for IfAddrsList {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IfAddr {
     #[allow(dead_code)]
     pub name: String,
     pub addr: Address,
 }
 
-#[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Copy, Clone)]
+#[derive(Debug, PartialEq, Eq, Copy, Clone)]
 pub enum Address {
-    Ipv4(std::net::Ipv4Addr),
-    Ipv6(std::net::Ipv6Addr),
-    Mac(MacAddr),
+    Ipv4 {
+        addr: std::net::Ipv4Addr,
+        netmask: std::net::Ipv4Addr,
+    },
+    Ipv6 {
+        addr: std::net::Ipv6Addr,
+    },
+    Mac {
+        addr: MacAddr,
+    },
 }
