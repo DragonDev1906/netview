@@ -1,7 +1,7 @@
 use std::{
     collections::{HashMap, HashSet},
     fmt::Display,
-    net::Ipv4Addr,
+    net::{Ipv4Addr, Ipv6Addr},
 };
 
 use crate::{
@@ -12,7 +12,6 @@ use crate::{
         arp::{self, Arp},
         dns::DNS,
         ethernet::Ethernet,
-        ipv4::IPv4,
         tcp::TCP,
     },
     MacAddr,
@@ -21,7 +20,7 @@ use crate::{
 #[derive(Debug, Hash, Eq, PartialEq, PartialOrd, Ord, Copy, Clone)]
 pub enum Identity {
     Ipv4 { mac: MacAddr, ip: Ipv4Addr },
-    // Ipv6 { mac: MacAddr, ip: Ipv6Addr },
+    Ipv6 { mac: MacAddr, ip: Ipv6Addr },
     Ipv4Only(Ipv4Addr),
     // Ipv6Only(Ipv6Addr),
     // MacOnly(MacAddr),
@@ -32,6 +31,7 @@ impl Display for Identity {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Identity::Ipv4 { mac, ip } => write!(f, "\x1b[90m{mac}_\x1b[0m{ip}"),
+            Identity::Ipv6 { mac, ip } => write!(f, "\x1b[90m{mac}_\x1b[0m{ip}"),
             Identity::Ipv4Only(ip) => ip.fmt(f),
         }
     }
@@ -121,6 +121,7 @@ pub struct NodeData {
 mod links {
     use crate::protocols::ethernet::Ethernet;
     use crate::protocols::ipv4::IPv4;
+    use crate::protocols::ipv6::IPv6;
 
     use super::Identity;
 
@@ -140,6 +141,21 @@ mod links {
                 dest: Identity::Ipv4 {
                     mac: eth.dst_mac.into(),
                     ip: ip.dst_addr,
+                },
+            }
+        }
+    }
+
+    impl From<(&Ethernet, &IPv6<'_>)> for LinkKey {
+        fn from((eth, ip): (&Ethernet, &IPv6<'_>)) -> Self {
+            LinkKey {
+                source: Identity::Ipv6 {
+                    mac: eth.src_mac,
+                    ip: ip.src,
+                },
+                dest: Identity::Ipv6 {
+                    mac: eth.dst_mac,
+                    ip: ip.dst,
                 },
             }
         }
@@ -259,14 +275,13 @@ impl State {
         self.ifaces = ifaces
     }
 
-    pub fn apply_generic_tcp(&mut self, eth: &Ethernet, ip: &IPv4<'_>, tcp: &TCP<'_>) {
+    pub fn apply_generic_tcp(&mut self, key: LinkKey, tcp: &TCP<'_>) {
         // Only add this on the first request (otherwise we don't know who
         // initiated the connection).
         //
         // TODO: We currently don't have a way to store the direction, so we can
         // either store it in both directions (done here), or dtect the
         // direction from the handshake.
-        let key = (eth, ip).into();
         if tcp.is_syn() && !tcp.is_ack() {
             // First packet => We know the direction
             let link = self.link(key);
@@ -322,10 +337,9 @@ impl State {
         }
     }
 
-    pub fn apply_dns(&mut self, eth: &Ethernet, ip: &IPv4<'_>, dns: &DNS<'_>) {
+    pub fn apply_dns(&mut self, key: LinkKey, dns: &DNS<'_>) {
         match dns.response {
             false => {
-                let key = (eth, ip).into();
                 let link = self.link(key);
                 link.flags |= LinkFlag::SENT_DNS;
 

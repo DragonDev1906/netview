@@ -27,6 +27,7 @@ pub fn identity(ident: Identity, ifaces: &[IfAddr]) -> IdentityWithIf {
             ip,
             ip_kind: ipv4kind(ip, ifaces),
         },
+        Identity::Ipv6 { .. } => todo!(),
         Identity::Ipv4Only(ip) => IdentityWithIf::Ipv4Only {
             ip,
             ip_kind: ipv4kind(ip, ifaces),

@@ -65,11 +65,18 @@ protocols![
     ("Cisco Discovery Protocol", ethertype=0x2000),
     ("Stream Reservation Protocol", ethertype=0x22ea),
     ("AVTP", ethertype=0x22f0), // Audio Video Transport Protocol
-    ("IPv6", ethertype=0x86dd),
+    ("IPv6", mod ipv6, ethertype=0x86dd),
     ("EAP over LAN", ethertype=0x888e), // Extensible Authentication Protocol, https://en.wikipedia.org/wiki/IEEE_802.1X
     ("HomePlug", ethertype=0x88e1),
     ("Mediaxtream", ethertype=0x8912),
     ("TCP", mod tcp, ipprotocol=0x06),
     ("UDP", mod udp, ipprotocol=0x11),
     ("DNS", mod dns), //UDP 53
+    ("IPv6-Route", ipprotocol=0x2b),
+    ("IPv6-Frag", ipprotocol=0x2c),
+    ("IP6-Auth", ipprotocol=0x33),
+    ("IP6-ESP", ipprotocol=0x32),
+    ("IPv6-ICMP ", ipprotocol=0x3a),
+    ("No Next Header", ipprotocol=0x3b),
+    ("IPv6-Mobility ", ipprotocol=0x87),
 ];

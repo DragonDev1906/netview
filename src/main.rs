@@ -2,8 +2,9 @@ use std::fmt::{Display, Write};
 
 use hex::ToHex;
 use protocols::ipv4::ReconstructedPayload;
-use protocols::{ethernet::Ethernet, ipv4::IPv4, Ethertype};
-use state::State;
+use protocols::Ethertype;
+use protocols::IpProtocol;
+use state::{LinkKey, State};
 
 mod libc {
     // Functions from the C stdlib and relevant types/constants.
@@ -125,15 +126,30 @@ fn main() {
                 let (payload, ipv4) = protocols::ipv4(payload).unwrap();
                 pp.add_named(eth.ethertype, ifaware::ipv4(&ipv4, &state.ifaces));
 
+                let link = (&eth, &ipv4).into();
                 match ipv4_reconstructor.reconstruct(&ipv4, payload) {
                     ReconstructedPayload::NotFragmented(payload) => {
-                        handle_ipv4(&mut pp, &mut state, &eth, &ipv4, payload)
+                        handle_ip(&mut pp, &mut state, link, ipv4.protocol, payload)
                     }
                     ReconstructedPayload::Finished(payload) => {
-                        handle_ipv4(&mut pp, &mut state, &eth, &ipv4, &payload)
+                        handle_ip(&mut pp, &mut state, link, ipv4.protocol, &payload)
                     }
                     ReconstructedPayload::Incomplete | ReconstructedPayload::MissingStart => {
                         pp.add_named_data(ipv4.protocol, payload);
+                    }
+                }
+            }
+            Ethertype::EtherType(0x86dd) => {
+                let (payload, ipv6) = protocols::ipv6(payload).unwrap();
+                pp.add_named(eth.ethertype, &ipv6);
+                let link = (&eth, &ipv6).into();
+                // TODO: Reconstruct IPv6
+                match ipv6.fragment_extension {
+                    Some(ext) if ext.more_fragments => {
+                        pp.add_data(payload);
+                    }
+                    None | Some(_) => {
+                        handle_ip(&mut pp, &mut state, link, ipv6.next_header, payload)
                     }
                 }
             }
@@ -150,23 +166,23 @@ fn main() {
 }
 
 // Expects reconstruted payload
-fn handle_ipv4(
+fn handle_ip(
     pp: &mut ProtoPrinter,
     state: &mut State,
-    eth: &Ethernet,
-    ipv4: &IPv4<'_>,
+    link: LinkKey,
+    protocol: IpProtocol,
     payload: &[u8],
 ) {
-    match ipv4.protocol.0 {
+    match protocol.0 {
         0x06 => {
             let (payload, tcp) = protocols::tcp(payload).unwrap();
-            pp.add_named(ipv4.protocol, &tcp);
+            pp.add_named(protocol, &tcp);
             pp.add_data(payload);
-            state.apply_generic_tcp(&eth, &ipv4, &tcp);
+            state.apply_generic_tcp(link, &tcp);
         }
-        0x11 => handle_udp(pp, state, &eth, &ipv4, payload),
+        0x11 => handle_udp(pp, state, link, protocol, payload),
         _ => {
-            pp.add_named_data(ipv4.protocol, payload);
+            pp.add_named_data(protocol, payload);
         }
     }
 }
@@ -174,12 +190,12 @@ fn handle_ipv4(
 fn handle_udp(
     pp: &mut ProtoPrinter,
     state: &mut State,
-    eth: &Ethernet,
-    ip: &IPv4<'_>,
+    link: LinkKey,
+    protocol: IpProtocol,
     payload: &[u8],
 ) {
     let (payload, udp) = protocols::udp(payload).unwrap();
-    pp.add_named(ip.protocol, &udp);
+    pp.add_named(protocol, &udp);
 
     // TODO: For now we only decode for the well known ports, instead of trying
     // different protocols when the normal one didn't work.
@@ -188,7 +204,7 @@ fn handle_udp(
         (53, _) | (_, 53) => match protocols::dns(payload) {
             Ok((_, dns)) => {
                 pp.add_named("DNS", &dns);
-                state.apply_dns(eth, ip, &dns);
+                state.apply_dns(link, &dns);
             }
             Err(_) => {
                 pp.add_data(payload);
