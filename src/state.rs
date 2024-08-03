@@ -14,6 +14,7 @@ use crate::{
         ethernet::Ethernet,
         tcp::TCP,
     },
+    unix::port2process::{read_port2process, Port, Process},
     MacAddr,
 };
 
@@ -205,6 +206,7 @@ pub struct State {
     // belongs to here, but (as far as I know) multiple interfaces can have the
     // same address (e.g. when given by DHCP).
     pub ifaces: Vec<IfAddr>,
+    pub port2process: HashMap<Port, Process>,
     // All nodes (MAC+IP) we have seen communicate on the network.
     pub nodes: HashMap<Identity, NodeData>,
     pub links: HashMap<LinkKey, LinkData>,
@@ -275,6 +277,16 @@ impl State {
         self.ifaces = ifaces
     }
 
+    // Note: This does not clean up old data, that way we can print them,
+    // similar to how `ss -E` (likely) works.
+    pub fn update_port2process(&mut self) {
+        // TODO: Don't panic
+        for entry in read_port2process().unwrap() {
+            let (port, process) = entry.unwrap();
+            self.port2process.insert(port, process);
+        }
+    }
+
     pub fn apply_generic_tcp(&mut self, key: LinkKey, tcp: &TCP<'_>) {
         // Only add this on the first request (otherwise we don't know who
         // initiated the connection).
@@ -288,6 +300,7 @@ impl State {
             // We only store the destination port, since the source port is
             // usually generated randomly and thus not useful for analysis.
             link.protocols.insert(Protocol::GenericTCP(tcp.dst_port));
+            self.update_port2process();
         } else {
             // We don't know the direction. See if we already have it in the
             // directional list, if not: add it

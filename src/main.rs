@@ -7,6 +7,8 @@ use protocols::IpProtocol;
 use state::{LinkKey, State};
 
 mod libc {
+    //! Functions to interface with the OS using libc.
+
     // Functions from the C stdlib and relevant types/constants.
     mod c;
     // Safe wrapper around anything related to interfaces.
@@ -17,6 +19,11 @@ mod libc {
 mod ifaware;
 mod protocols;
 mod state;
+mod unix {
+    //! Functions to interface with the OS using /proc (and others not going
+    //! through libc).
+    pub mod port2process;
+}
 
 use libc::iface::interface_addresses;
 use libc::raw_socket::RawSocket;
@@ -108,6 +115,10 @@ fn main() {
 
     let mut s = RawSocket::open().unwrap();
     dbg!(&s);
+
+    // Read the current port:process mappings just after we opened the socket.
+    state.update_port2process();
+
     loop {
         let pkt = s.recv().unwrap();
         let (payload, eth) = protocols::ethernet(&pkt.data).unwrap();
@@ -176,9 +187,12 @@ fn handle_ip(
     match protocol.0 {
         0x06 => {
             let (payload, tcp) = protocols::tcp(payload).unwrap();
-            pp.add_named(protocol, &tcp);
-            pp.add_data(payload);
+            // Apply the tcp first, that way the first message can already
+            // display the process name.
             state.apply_generic_tcp(link, &tcp);
+            // TODO: ifaware::tcp doesn't work for IPv6
+            pp.add_named(protocol, ifaware::tcp(&tcp, &state.port2process));
+            pp.add_data(payload);
         }
         0x11 => handle_udp(pp, state, link, protocol, payload),
         _ => {

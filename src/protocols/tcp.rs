@@ -54,9 +54,12 @@ impl TCP<'_> {
     }
 }
 
-impl Display for TCP<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}\x1b[90m->\x1b[0m{} ", self.src_port, self.dst_port)?;
+impl TCP<'_> {
+    pub fn fmt_ports(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}\x1b[90m->\x1b[0m{} ", self.src_port, self.dst_port)
+    }
+
+    pub fn fmt_details(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         if self.flags & 0x80 > 0 {
             write!(f, "C")?;
         }
@@ -86,6 +89,13 @@ impl Display for TCP<'_> {
         }
 
         Ok(())
+    }
+}
+
+impl Display for TCP<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.fmt_ports(f)?;
+        self.fmt_details(f)
     }
 }
 

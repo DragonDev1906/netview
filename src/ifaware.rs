@@ -1,9 +1,10 @@
-use std::{fmt::Display, net::Ipv4Addr};
+use std::{collections::HashMap, fmt::Display, net::Ipv4Addr};
 
 use crate::{
     libc::iface::{Address, IfAddr},
-    protocols::{ethernet::Ethernet, ipv4::IPv4},
+    protocols::{ethernet::Ethernet, ipv4::IPv4, tcp::TCP},
     state::Identity,
+    unix::port2process::{Port, Process},
     MacAddr,
 };
 
@@ -170,5 +171,46 @@ impl core::fmt::Display for Ipv4WithIf<'_> {
         write!(f, "\x1b[0m")?;
 
         self.ip.fmt_details(f)
+    }
+}
+
+#[derive(Debug)]
+pub struct TcpWithProcess<'a> {
+    pub tcp: &'a TCP<'a>,
+    pub src_process: Option<Process>,
+    pub dst_process: Option<Process>,
+}
+
+// TODO: Doesn't work for IPv6, linux seems to distinguish between tcp on IPv4
+// and IPv6
+pub fn tcp<'a>(tcp: &'a TCP<'_>, port2process: &HashMap<Port, Process>) -> TcpWithProcess<'a> {
+    TcpWithProcess {
+        tcp,
+        src_process: port2process.get(&Port::TCP(tcp.src_port)).cloned(),
+        dst_process: port2process.get(&Port::TCP(tcp.dst_port)).cloned(),
+    }
+}
+
+impl core::fmt::Display for TcpWithProcess<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.tcp.src_port.fmt(f)?;
+        if let Some(process) = &self.src_process {
+            write!(
+                f,
+                "(\x1b[92m{}\x1b[90m[{}]\x1b[0m)",
+                process.name, process.pid
+            )?;
+        }
+        write!(f, "\x1b[90m->\x1b[0m{}", self.tcp.dst_port)?;
+        if let Some(process) = &self.dst_process {
+            write!(
+                f,
+                "(\x1b[92m{}\x1b[90m[{}]\x1b[0m)",
+                process.name, process.pid
+            )?;
+        }
+        write!(f, " ")?;
+
+        self.tcp.fmt_details(f)
     }
 }
