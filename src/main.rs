@@ -1,5 +1,8 @@
 use std::fmt::{Display, Write};
 
+use config::Config;
+use fmt_with_ctx::CDisplay;
+use fmt_with_ctx::CWith;
 use hex::ToHex;
 use protocols::ipv4::ReconstructedPayload;
 use protocols::Ethertype;
@@ -16,6 +19,8 @@ mod libc {
     // Safe wrapper around raw sockets.
     pub mod raw_socket;
 }
+mod config;
+mod fmt_with_ctx;
 mod ifaware;
 mod protocols;
 mod state;
@@ -30,41 +35,71 @@ use libc::raw_socket::RawSocket;
 
 // About promisceus mode (C): https://stackoverflow.com/questions/114804/reading-from-a-promiscuous-network-device
 
-struct ProtoPrinter(String);
+struct ProtoPrinter<'a> {
+    buf: String,
+    config: &'a Config,
+}
 
-impl ProtoPrinter {
-    fn new() -> Self {
-        Self(String::new())
+impl<'a> ProtoPrinter<'a> {
+    fn new(config: &'a Config) -> Self {
+        Self {
+            buf: String::new(),
+            config,
+        }
     }
     // TODO: Cache this
     fn iface(&mut self, ifindex: u32) -> &mut Self {
+        // TODO: We probably don't want to do this for every single package.
         let ifname = libc::iface::index2name(ifindex).unwrap_or_else(|| ifindex.to_string());
-        write!(self.0, "\x1b[1;92m{ifname}\t\x1b[0m").expect("Write to string to not fail");
+        write!(
+            self.buf,
+            "{}{ifname}{}\t",
+            self.config.color.iface(),
+            self.config.color.reset()
+        )
+        .expect("Write to string to not fail");
         self
     }
     fn prefix(&self) -> &'static str {
-        if self.0.is_empty() {
+        if self.buf.is_empty() {
             ""
         } else {
             " "
         }
     }
-    fn add<T: Display>(&mut self, p: T) -> &mut Self {
+    fn add<T>(&mut self, p: T) -> &mut Self
+    where
+        for<'c> T: CDisplay<&'c Config>,
+    {
         let prefix = self.prefix();
-        write!(self.0, "{prefix}{p}").expect("Write to string to not fail");
+        write!(self.buf, "{prefix}{}", p.with(self.config)).expect("Write to string to not fail");
         self
     }
-    fn add_named<N: Display, T: Display>(&mut self, name: N, p: T) -> &mut Self {
+    fn add_named<N, T>(&mut self, name: N, p: T) -> &mut Self
+    where
+        N: Display,
+        for<'c> T: CDisplay<&'c Config>,
+    {
         let prefix = self.prefix();
-        write!(self.0, "{prefix}\x1b[34m{name}\x1b[0m {p}").expect("Write to string to not fail");
+        write!(
+            self.buf,
+            "{prefix}{}{name}{} {}",
+            self.config.color.protocol(),
+            self.config.color.reset(),
+            p.with(self.config)
+        )
+        .expect("Write to string to not fail");
         self
     }
     fn add_named_data<N: Display>(&mut self, name: N, data: &[u8]) -> &mut Self {
         let prefix = self.prefix();
         write!(
-            self.0,
-            "{prefix}\x1b[34m{name} \x1b[90m{}\x1b[0m",
-            data.encode_hex::<String>()
+            self.buf,
+            "{prefix}{}{name} {}{}{}",
+            self.config.color.protocol(),
+            self.config.color.hex(),
+            data.encode_hex::<String>(),
+            self.config.color.reset(),
         )
         .expect("Write to string to not fail");
         self
@@ -72,15 +107,17 @@ impl ProtoPrinter {
     fn add_data(&mut self, data: &[u8]) -> &mut Self {
         let prefix = self.prefix();
         write!(
-            self.0,
-            "{prefix}\x1b[90m{}\x1b[0m",
-            data.encode_hex::<String>()
+            self.buf,
+            "{prefix}{}{}{}",
+            self.config.color.hex(),
+            data.encode_hex::<String>(),
+            self.config.color.reset(),
         )
         .expect("Write to string to not fail");
         self
     }
     fn print(&self) {
-        println!("{}", self.0)
+        println!("{}", self.buf)
     }
 }
 
@@ -106,13 +143,19 @@ impl From<[u8; 6]> for MacAddr {
 }
 
 fn main() {
+    // UI configuration
+    let config = Config::default();
+
+    // State + data storage
     let mut state = State::default();
     let mut ipv4_reconstructor = crate::protocols::ipv4::Reconstructor::default();
 
+    // Fetch information about the interfaces
     let addrs = interface_addresses();
     dbg!(&addrs);
     state.overwrite_iface_addrs(addrs);
 
+    // Start listening for packets
     let mut s = RawSocket::open().unwrap();
     dbg!(&s);
 
@@ -123,7 +166,7 @@ fn main() {
         let pkt = s.recv().unwrap();
         let (payload, eth) = protocols::ethernet(&pkt.data).unwrap();
 
-        let mut pp = ProtoPrinter::new();
+        let mut pp = ProtoPrinter::new(&config);
         pp.iface(pkt.ifindex);
         pp.add(ifaware::ethernet(&eth, &state.ifaces));
 

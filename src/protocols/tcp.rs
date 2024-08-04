@@ -8,6 +8,8 @@ use nom::{
     IResult,
 };
 
+use crate::{config::Config, fmt_with_ctx::CDisplay};
+
 #[derive(Debug, Clone)]
 pub struct TCP<'a> {
     pub src_port: u16,
@@ -55,11 +57,19 @@ impl TCP<'_> {
 }
 
 impl TCP<'_> {
-    pub fn fmt_ports(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}\x1b[90m->\x1b[0m{} ", self.src_port, self.dst_port)
+    pub fn fmt_ports(&self, c: &Config, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{}{}->{}{} ",
+            self.src_port,
+            c.color.syntax(),
+            c.color.reset(),
+            self.dst_port
+        )
     }
 
-    pub fn fmt_details(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    pub fn fmt_details(&self, c: &Config, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        c.color.flags().fmt(f)?;
         if self.flags & 0x80 > 0 {
             write!(f, "C")?;
         }
@@ -84,6 +94,7 @@ impl TCP<'_> {
         if self.flags & 0x01 > 0 {
             write!(f, "F")?;
         }
+        c.color.reset().fmt(f)?;
         for opt in &self.options {
             write!(f, " {opt}")?;
         }
@@ -92,10 +103,10 @@ impl TCP<'_> {
     }
 }
 
-impl Display for TCP<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        self.fmt_ports(f)?;
-        self.fmt_details(f)
+impl CDisplay<&Config> for TCP<'_> {
+    fn cfmt(&self, c: &Config, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.fmt_ports(c, f)?;
+        self.fmt_details(c, f)
     }
 }
 

@@ -1,6 +1,8 @@
 use std::{collections::HashMap, fmt::Display, net::Ipv4Addr};
 
 use crate::{
+    config::Config,
+    fmt_with_ctx::CDisplay,
     libc::iface::{Address, IfAddr},
     protocols::{ethernet::Ethernet, ipv4::IPv4, tcp::TCP},
     state::Identity,
@@ -36,32 +38,32 @@ pub fn identity(ident: Identity, ifaces: &[IfAddr]) -> IdentityWithIf {
     }
 }
 
-impl Display for IdentityWithIf {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl CDisplay<&Config> for IdentityWithIf {
+    fn cfmt(&self, c: &Config, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             IdentityWithIf::Ipv4 {
                 mac, ip, ip_kind, ..
             } => {
-                write!(f, "\x1b[90m{mac}_")?;
-                highlight_address(f, *ip_kind, ip)?;
-                write!(f, "\x1b[0m")
+                write!(f, "{}{mac}_", c.color.less_important())?;
+                highlight_address(f, c, *ip_kind, ip)?;
+                write!(f, "{}", c.color.reset())
             }
             IdentityWithIf::Ipv4Only { ip, ip_kind } => {
-                highlight_address(f, *ip_kind, ip)?;
-                write!(f, "\x1b[0m")
+                highlight_address(f, c, *ip_kind, ip)?;
+                write!(f, "{}", c.color.reset())
             }
         }
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Copy, Clone)]
 pub struct EthernetWithIf<'a> {
     pub eth: &'a Ethernet,
     src_kind: AddressKind,
     dst_kind: AddressKind,
 }
 
-pub fn ethernet<'a>(eth: &'a Ethernet, ifaces: &[IfAddr]) -> EthernetWithIf<'a> {
+pub fn ethernet<'a, 'b>(eth: &'a Ethernet, ifaces: &'_ [IfAddr]) -> EthernetWithIf<'a> {
     EthernetWithIf {
         eth,
         src_kind: ethkind(eth.src_mac, ifaces),
@@ -69,12 +71,12 @@ pub fn ethernet<'a>(eth: &'a Ethernet, ifaces: &[IfAddr]) -> EthernetWithIf<'a> 
     }
 }
 
-impl core::fmt::Display for EthernetWithIf<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        highlight_address(f, self.src_kind, self.eth.src_mac)?;
-        write!(f, "\x1b[90m->")?;
-        highlight_address(f, self.dst_kind, self.eth.dst_mac)?;
-        write!(f, "\x1b[0m")?;
+impl CDisplay<&Config> for EthernetWithIf<'_> {
+    fn cfmt(&self, c: &Config, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        highlight_address(f, c, self.src_kind, self.eth.src_mac)?;
+        write!(f, "{}->", c.color.syntax())?;
+        highlight_address(f, c, self.dst_kind, self.eth.dst_mac)?;
+        write!(f, "{}", c.color.reset())?;
 
         self.eth.fmt_details(f)
     }
@@ -152,25 +154,27 @@ pub fn ipv4<'a>(ip: &'a IPv4, ifaces: &[IfAddr]) -> Ipv4WithIf<'a> {
 
 fn highlight_address<A: Display>(
     f: &mut std::fmt::Formatter<'_>,
+    config: &Config,
     kind: AddressKind,
     addr: A,
 ) -> std::fmt::Result {
-    match kind {
-        AddressKind::Other => write!(f, "\x1b[0m{}", addr),
-        AddressKind::Local => write!(f, "\x1b[95m{}", addr),
-        AddressKind::Mine => write!(f, "\x1b[93m{}", addr),
-        AddressKind::Broadcast => write!(f, "\x1b[96m{}", addr),
-    }
+    let color = match kind {
+        AddressKind::Other => config.color.addr_inet(),
+        AddressKind::Local => config.color.addr_local(),
+        AddressKind::Mine => config.color.addr_mine(),
+        AddressKind::Broadcast => config.color.addr_broadcast(),
+    };
+    write!(f, "{color}{addr}")
 }
 
-impl core::fmt::Display for Ipv4WithIf<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        highlight_address(f, self.src_kind, self.ip.src_addr)?;
-        write!(f, "\x1b[90m->")?;
-        highlight_address(f, self.dst_kind, self.ip.dst_addr)?;
-        write!(f, "\x1b[0m")?;
+impl CDisplay<&Config> for Ipv4WithIf<'_> {
+    fn cfmt(&self, c: &Config, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        highlight_address(f, c, self.src_kind, self.ip.src_addr)?;
+        write!(f, "{}->", c.color.syntax())?;
+        highlight_address(f, c, self.dst_kind, self.ip.dst_addr)?;
+        c.color.reset().fmt(f)?;
 
-        self.ip.fmt_details(f)
+        self.ip.fmt_details(c, f)
     }
 }
 
@@ -191,26 +195,40 @@ pub fn tcp<'a>(tcp: &'a TCP<'_>, port2process: &HashMap<Port, Process>) -> TcpWi
     }
 }
 
-impl core::fmt::Display for TcpWithProcess<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl CDisplay<&Config> for TcpWithProcess<'_> {
+    fn cfmt(&self, c: &Config, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         self.tcp.src_port.fmt(f)?;
         if let Some(process) = &self.src_process {
             write!(
                 f,
-                "(\x1b[92m{}\x1b[90m[{}]\x1b[0m)",
-                process.name, process.pid
+                "({}{}{}[{}]{})",
+                c.color.process(),
+                process.name,
+                c.color.pid(),
+                process.pid,
+                c.color.reset(),
             )?;
         }
-        write!(f, "\x1b[90m->\x1b[0m{}", self.tcp.dst_port)?;
+        write!(
+            f,
+            "{}->{}{}",
+            c.color.syntax(),
+            c.color.reset(),
+            self.tcp.dst_port
+        )?;
         if let Some(process) = &self.dst_process {
             write!(
                 f,
-                "(\x1b[92m{}\x1b[90m[{}]\x1b[0m)",
-                process.name, process.pid
+                "({}{}{}[{}]{})",
+                c.color.process(),
+                process.name,
+                c.color.pid(),
+                process.pid,
+                c.color.reset(),
             )?;
         }
         write!(f, " ")?;
 
-        self.tcp.fmt_details(f)
+        self.tcp.fmt_details(c, f)
     }
 }

@@ -5,6 +5,8 @@ use std::{
 };
 
 use crate::{
+    config::Config,
+    fmt_with_ctx::{CDisplay, CWith},
     ifaware,
     libc::iface::IfAddr,
     protocols::{
@@ -25,17 +27,6 @@ pub enum Identity {
     Ipv4Only(Ipv4Addr),
     // Ipv6Only(Ipv6Addr),
     // MacOnly(MacAddr),
-}
-
-// TODO: Remove?
-impl Display for Identity {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Identity::Ipv4 { mac, ip } => write!(f, "\x1b[90m{mac}_\x1b[0m{ip}"),
-            Identity::Ipv6 { mac, ip } => write!(f, "\x1b[90m{mac}_\x1b[0m{ip}"),
-            Identity::Ipv4Only(ip) => ip.fmt(f),
-        }
-    }
 }
 
 #[derive(Copy, Clone, PartialEq, Eq, Default)]
@@ -215,8 +206,8 @@ pub struct State {
 
 // We likely won't use this in the long term, but it is (often) easier to read
 // than Debug.
-impl Display for State {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl CDisplay<&Config> for State {
+    fn cfmt(&self, c: &Config, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         if self.ifaces.len() > 0 {
             writeln!(f, "My Interfaces")?;
         }
@@ -236,8 +227,8 @@ impl Display for State {
             writeln!(
                 f,
                 "{} -> {}: {}",
-                ifaware::identity(key.source, &self.ifaces),
-                ifaware::identity(key.dest, &self.ifaces),
+                ifaware::identity(key.source, &self.ifaces).with(c),
+                ifaware::identity(key.dest, &self.ifaces).with(c),
                 link.flags
             )?;
             for proto in &link.protocols {
@@ -250,8 +241,8 @@ impl Display for State {
             writeln!(
                 f,
                 "{} <> {}: {}",
-                ifaware::identity(key.left(), &self.ifaces),
-                ifaware::identity(key.right(), &self.ifaces),
+                ifaware::identity(key.left(), &self.ifaces).with(c),
+                ifaware::identity(key.right(), &self.ifaces).with(c),
                 link.flags
             )?;
             for proto in &link.protocols {

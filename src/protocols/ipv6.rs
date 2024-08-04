@@ -1,4 +1,4 @@
-use std::{fmt::Display, net::Ipv6Addr};
+use std::net::Ipv6Addr;
 
 use hex::ToHex;
 use nom::{
@@ -7,6 +7,8 @@ use nom::{
     sequence::Tuple,
     IResult,
 };
+
+use crate::{config::Config, fmt_with_ctx::CDisplay};
 
 use super::IpProtocol;
 
@@ -24,16 +26,20 @@ pub struct IPv6<'a> {
     pub destination_options: Option<&'a [u8]>,
 }
 
-impl Display for IPv6<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl CDisplay<&Config> for IPv6<'_> {
+    fn cfmt(&self, c: &Config, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             f,
-            "{}\x1b[90m->\x1b[0m{} \x1b[90mhops={}, class={}, label={}\x1b[0m",
+            "{}{}->{}{} {}hops={}, class={}, label={}{}",
             self.src,
+            c.color.syntax(),
+            c.color.reset(),
             self.dst,
+            c.color.common_options(),
             self.hop_limit,
             self.version_class_flowlabel >> 20 & 0xff,
             self.version_class_flowlabel & 0x0fffff,
+            c.color.reset(),
         )?;
         if let Some(ext) = self.hop_by_hop_extension {
             write!(f, " hop_by_hop={}", ext.encode_hex::<String>())?;

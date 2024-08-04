@@ -11,6 +11,11 @@ use nom::{
     IResult,
 };
 
+use crate::{
+    config::Config,
+    fmt_with_ctx::{CDisplay, CWith},
+};
+
 #[derive(Debug)]
 pub struct DNS<'a> {
     pub id: u16,
@@ -28,8 +33,8 @@ pub struct DNS<'a> {
     pub additional: Vec<Record<'a>>,
 }
 
-impl Display for DNS<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl CDisplay<&Config> for DNS<'_> {
+    fn cfmt(&self, c: &Config, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{}: {}", self.id, self.opcode)?;
         if self.response {
             write!(f, " Response({})", self.response_code)?;
@@ -50,13 +55,13 @@ impl Display for DNS<'_> {
             write!(f, " Q({q})")?;
         }
         for a in &self.answers {
-            write!(f, " A({a})")?;
+            write!(f, " A({})", a.with(c))?;
         }
         for n in &self.name_servers {
-            write!(f, " NS({n})")?;
+            write!(f, " NS({})", n.with(c))?;
         }
         for a in &self.additional {
-            write!(f, " AD({a})")?;
+            write!(f, " AD({})", a.with(c))?;
         }
 
         Ok(())
@@ -177,8 +182,9 @@ pub struct Record<'a> {
     pub full_data: &'a [u8], // Currently needed by display, which contains some of the decoding.
 }
 
-impl Display for Record<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+// TODO: Use Config
+impl CDisplay<&Config> for Record<'_> {
+    fn cfmt(&self, _c: &Config, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         // TODO: This decoding should probably happen together with all other
         // decoding and not here.
         match self.ty.0 {

@@ -11,6 +11,8 @@ use nom::{
     IResult,
 };
 
+use crate::{config::Config, fmt_with_ctx::CDisplay};
+
 use super::IpProtocol;
 
 #[derive(Debug, Copy, Clone)]
@@ -42,7 +44,11 @@ impl From<&IPv4<'_>> for IPv4ReconstructKey {
 }
 
 impl IPv4<'_> {
-    pub(crate) fn fmt_details(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    pub(crate) fn fmt_details(
+        &self,
+        c: &Config,
+        f: &mut std::fmt::Formatter<'_>,
+    ) -> std::fmt::Result {
         if self.dont_fragment {
             write!(f, " DF")?;
         }
@@ -55,18 +61,20 @@ impl IPv4<'_> {
         if self.options.len() > 0 {
             write!(
                 f,
-                " options=\x1b[90m{}\x1b[0m",
-                self.options.encode_hex::<String>()
+                " options={}{}{}",
+                c.color.hex(),
+                self.options.encode_hex::<String>(),
+                c.color.reset()
             )?;
         }
         Ok(())
     }
 }
 
-impl core::fmt::Display for IPv4<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl CDisplay<&Config> for IPv4<'_> {
+    fn cfmt(&self, c: &Config, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{}->{}", self.src_addr, self.dst_addr)?;
-        self.fmt_details(f)
+        self.fmt_details(c, f)
     }
 }
 

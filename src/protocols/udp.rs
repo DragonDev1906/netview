@@ -1,6 +1,8 @@
-use std::fmt::{Display, Formatter};
+use std::fmt::Formatter;
 
 use nom::{number::complete::be_u16, sequence::Tuple, IResult};
+
+use crate::{config::Config, fmt_with_ctx::CDisplay};
 
 #[derive(Debug)]
 pub struct UDP {
@@ -8,9 +10,16 @@ pub struct UDP {
     pub dst_port: u16,
 }
 
-impl Display for UDP {
-    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}\x1b[90m->\x1b[0m{}", self.src_port, self.dst_port)
+impl CDisplay<&Config> for UDP {
+    fn cfmt(&self, c: &Config, f: &mut Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{}{}->{}{}",
+            self.src_port,
+            c.color.syntax(),
+            c.color.reset(),
+            self.dst_port
+        )
     }
 }
 

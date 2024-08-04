@@ -1,4 +1,4 @@
-use std::net::Ipv4Addr;
+use std::{fmt::Display, net::Ipv4Addr};
 
 use hex::ToHex;
 use nom::{
@@ -8,7 +8,7 @@ use nom::{
     IResult,
 };
 
-use crate::fmt_mac;
+use crate::{config::Config, fmt_mac, fmt_with_ctx::CDisplay};
 
 #[derive(Debug)]
 pub struct Arp<'a> {
@@ -19,8 +19,9 @@ pub struct Arp<'a> {
     pub dst_proto_addr: &'a [u8],
 }
 
-impl<'a> core::fmt::Display for Arp<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+// TODO: We probably want to use address coloring in here.
+impl<'a> CDisplay<&Config> for Arp<'a> {
+    fn cfmt(&self, _c: &Config, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         // Who has {dst_p} answer {src_p} at {src_hw}
         // {src_p} is at {src_hw}
 
