@@ -61,12 +61,12 @@ protocols![
     ("Ethernet", mod ethernet),
     ("IPv4", mod ipv4, ethertype=0x0800),
     ("ARP", mod arp, ethertype=0x0806),
-    ("Wake on Lan", ethertype=0x0842),
-    ("Cisco Discovery Protocol", ethertype=0x2000),
-    ("Stream Reservation Protocol", ethertype=0x22ea),
+    ("Wake-on-Lan", ethertype=0x0842),
+    ("Cisco-Discovery-Protocol", ethertype=0x2000),
+    ("Stream-Reservation-Protocol", ethertype=0x22ea),
     ("AVTP", ethertype=0x22f0), // Audio Video Transport Protocol
     ("IPv6", mod ipv6, ethertype=0x86dd),
-    ("EAP over LAN", ethertype=0x888e), // Extensible Authentication Protocol, https://en.wikipedia.org/wiki/IEEE_802.1X
+    ("EAP-over-LAN", ethertype=0x888e), // Extensible Authentication Protocol, https://en.wikipedia.org/wiki/IEEE_802.1X
     ("HomePlug", ethertype=0x88e1),
     ("Mediaxtream", ethertype=0x8912),
     ("TCP", mod tcp, ipprotocol=0x06),
@@ -77,6 +77,6 @@ protocols![
     ("IP6-Auth", ipprotocol=0x33),
     ("IP6-ESP", ipprotocol=0x32),
     ("IPv6-ICMP ", ipprotocol=0x3a),
-    ("No Next Header", ipprotocol=0x3b),
+    ("No-Next-Header", ipprotocol=0x3b),
     ("IPv6-Mobility ", ipprotocol=0x87),
 ];

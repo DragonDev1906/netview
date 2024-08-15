@@ -3,6 +3,36 @@ use std::fmt::Debug;
 #[derive(Debug, Clone, Default)]
 pub struct Config {
     pub color: Color,
+    pub vis: Visibility,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Visibility {
+    pub ethernet: DetailLevel,
+    pub ip: DetailLevel,
+    pub transport_layer: DetailLevel,
+}
+
+impl Default for Visibility {
+    fn default() -> Self {
+        Self {
+            ethernet: DetailLevel::Hidden,
+            ip: DetailLevel::Details,
+            transport_layer: DetailLevel::Details,
+        }
+    }
+}
+
+#[derive(Debug, Copy, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub enum DetailLevel {
+    /// Only show protocol name
+    Hidden,
+    /// Only show really important information (e.g. addresses)
+    Minimal,
+    /// Additionally show options (those that aren't used on basically all packages)
+    Details,
+    /// Show as much detail as possible
+    Complete,
 }
 
 macro_rules! impl_color {
@@ -50,18 +80,19 @@ impl Color {
     }
 }
 
+// Bold isn't always reset properly, so we just reset on every color change.
 impl_color!(
     iface: "1;92",
     protocol: "1;34",
-    hex: "90",
-    common_options: "90",
-    process: "92",
-    pid: "90",
-    syntax: "90",
-    addr_broadcast: "96",
-    addr_mine: "93",
-    addr_local: "95",
-    addr_inet: "0",
-    less_important: "90",
-    flags: "31" // TODO: Probably shouldn't use red
+    hex: "0;90",
+    common_options: "0;90",
+    process: "0;92",
+    pid: "0;90",
+    syntax: "0;90",
+    addr_broadcast: "0;96",
+    addr_mine: "0;93",
+    addr_local: "0;95",
+    addr_inet: "0;0",
+    less_important: "0;90",
+    flags: "0;31" // TODO: Probably shouldn't use red
 );

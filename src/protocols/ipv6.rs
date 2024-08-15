@@ -8,7 +8,10 @@ use nom::{
     IResult,
 };
 
-use crate::{config::Config, fmt_with_ctx::CDisplay};
+use crate::{
+    config::{Config, DetailLevel},
+    fmt_with_ctx::CDisplay,
+};
 
 use super::IpProtocol;
 
@@ -28,42 +31,52 @@ pub struct IPv6<'a> {
 
 impl CDisplay<&Config> for IPv6<'_> {
     fn cfmt(&self, c: &Config, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "{}{}->{}{} {}hops={}, class={}, label={}{}",
-            self.src,
-            c.color.syntax(),
-            c.color.reset(),
-            self.dst,
-            c.color.common_options(),
-            self.hop_limit,
-            self.version_class_flowlabel >> 20 & 0xff,
-            self.version_class_flowlabel & 0x0fffff,
-            c.color.reset(),
-        )?;
-        if let Some(ext) = self.hop_by_hop_extension {
-            write!(f, " hop_by_hop={}", ext.encode_hex::<String>())?;
-        }
-        if let Some(ext) = &self.routing_extension {
+        if c.vis.ip >= DetailLevel::Minimal {
             write!(
                 f,
-                " routing=({}, {}, {})",
-                ext.routing_type,
-                ext.segments_left,
-                ext.data.encode_hex::<String>()
+                "{}{}->{}{}",
+                self.src,
+                c.color.syntax(),
+                c.color.reset(),
+                self.dst,
             )?;
         }
-        if let Some(ext) = &self.fragment_extension {
+        if c.vis.ip >= DetailLevel::Complete {
             write!(
                 f,
-                " fragment=({}, {}, {})",
-                ext.offset,
-                if ext.more_fragments { "MF" } else { "" },
-                ext.id
+                " {}hops={}, class={}, label={}{}",
+                c.color.common_options(),
+                self.hop_limit,
+                self.version_class_flowlabel >> 20 & 0xff,
+                self.version_class_flowlabel & 0x0fffff,
+                c.color.reset(),
             )?;
         }
-        if let Some(ext) = &self.destination_options {
-            write!(f, " destination_options={}", ext.encode_hex::<String>())?;
+        if c.vis.ip >= DetailLevel::Details {
+            if let Some(ext) = self.hop_by_hop_extension {
+                write!(f, " hop_by_hop={}", ext.encode_hex::<String>())?;
+            }
+            if let Some(ext) = &self.routing_extension {
+                write!(
+                    f,
+                    " routing=({}, {}, {})",
+                    ext.routing_type,
+                    ext.segments_left,
+                    ext.data.encode_hex::<String>()
+                )?;
+            }
+            if let Some(ext) = &self.fragment_extension {
+                write!(
+                    f,
+                    " fragment=({}, {}, {})",
+                    ext.offset,
+                    if ext.more_fragments { "MF" } else { "" },
+                    ext.id
+                )?;
+            }
+            if let Some(ext) = &self.destination_options {
+                write!(f, " destination_options={}", ext.encode_hex::<String>())?;
+            }
         }
         Ok(())
     }

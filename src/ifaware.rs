@@ -1,7 +1,7 @@
 use std::{collections::HashMap, fmt::Display, net::Ipv4Addr};
 
 use crate::{
-    config::Config,
+    config::{Config, DetailLevel},
     fmt_with_ctx::CDisplay,
     libc::iface::{Address, IfAddr},
     protocols::{ethernet::Ethernet, ipv4::IPv4, tcp::TCP},
@@ -73,12 +73,16 @@ pub fn ethernet<'a, 'b>(eth: &'a Ethernet, ifaces: &'_ [IfAddr]) -> EthernetWith
 
 impl CDisplay<&Config> for EthernetWithIf<'_> {
     fn cfmt(&self, c: &Config, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        highlight_address(f, c, self.src_kind, self.eth.src_mac)?;
-        write!(f, "{}->", c.color.syntax())?;
-        highlight_address(f, c, self.dst_kind, self.eth.dst_mac)?;
-        write!(f, "{}", c.color.reset())?;
-
-        self.eth.fmt_details(f)
+        if c.vis.ethernet >= DetailLevel::Minimal {
+            highlight_address(f, c, self.src_kind, self.eth.src_mac)?;
+            write!(f, "{}->", c.color.syntax())?;
+            highlight_address(f, c, self.dst_kind, self.eth.dst_mac)?;
+            write!(f, "{}", c.color.reset())?;
+        }
+        if c.vis.ethernet >= DetailLevel::Details {
+            self.eth.fmt_details(f)?;
+        }
+        Ok(())
     }
 }
 
@@ -169,12 +173,17 @@ fn highlight_address<A: Display>(
 
 impl CDisplay<&Config> for Ipv4WithIf<'_> {
     fn cfmt(&self, c: &Config, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        highlight_address(f, c, self.src_kind, self.ip.src_addr)?;
-        write!(f, "{}->", c.color.syntax())?;
-        highlight_address(f, c, self.dst_kind, self.ip.dst_addr)?;
-        c.color.reset().fmt(f)?;
+        if c.vis.ip >= DetailLevel::Minimal {
+            highlight_address(f, c, self.src_kind, self.ip.src_addr)?;
+            write!(f, "{}->", c.color.syntax())?;
+            highlight_address(f, c, self.dst_kind, self.ip.dst_addr)?;
+            c.color.reset().fmt(f)?;
+        }
 
-        self.ip.fmt_details(c, f)
+        if c.vis.ip >= DetailLevel::Details {
+            self.ip.fmt_details(c, f)?;
+        }
+        Ok(())
     }
 }
 
@@ -197,38 +206,42 @@ pub fn tcp<'a>(tcp: &'a TCP<'_>, port2process: &HashMap<Port, Process>) -> TcpWi
 
 impl CDisplay<&Config> for TcpWithProcess<'_> {
     fn cfmt(&self, c: &Config, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        self.tcp.src_port.fmt(f)?;
-        if let Some(process) = &self.src_process {
+        if c.vis.transport_layer >= DetailLevel::Minimal {
+            self.tcp.src_port.fmt(f)?;
+            if let Some(process) = &self.src_process {
+                write!(
+                    f,
+                    "({}{}{}[{}]{})",
+                    c.color.process(),
+                    process.name,
+                    c.color.pid(),
+                    process.pid,
+                    c.color.reset(),
+                )?;
+            }
             write!(
                 f,
-                "({}{}{}[{}]{})",
-                c.color.process(),
-                process.name,
-                c.color.pid(),
-                process.pid,
+                "{}->{}{}",
+                c.color.syntax(),
                 c.color.reset(),
+                self.tcp.dst_port
             )?;
+            if let Some(process) = &self.dst_process {
+                write!(
+                    f,
+                    "({}{}{}[{}]{})",
+                    c.color.process(),
+                    process.name,
+                    c.color.pid(),
+                    process.pid,
+                    c.color.reset(),
+                )?;
+            }
         }
-        write!(
-            f,
-            "{}->{}{}",
-            c.color.syntax(),
-            c.color.reset(),
-            self.tcp.dst_port
-        )?;
-        if let Some(process) = &self.dst_process {
-            write!(
-                f,
-                "({}{}{}[{}]{})",
-                c.color.process(),
-                process.name,
-                c.color.pid(),
-                process.pid,
-                c.color.reset(),
-            )?;
+        if c.vis.transport_layer >= DetailLevel::Details {
+            write!(f, " ")?;
+            self.tcp.fmt_details(c, f)?;
         }
-        write!(f, " ")?;
-
-        self.tcp.fmt_details(c, f)
+        Ok(())
     }
 }

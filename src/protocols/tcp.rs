@@ -8,7 +8,10 @@ use nom::{
     IResult,
 };
 
-use crate::{config::Config, fmt_with_ctx::CDisplay};
+use crate::{
+    config::{Config, DetailLevel},
+    fmt_with_ctx::{CDisplay, CWith},
+};
 
 #[derive(Debug, Clone)]
 pub struct TCP<'a> {
@@ -33,15 +36,26 @@ pub enum TcpOption<'a> {
     },
 }
 
-impl Display for TcpOption<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl CDisplay<&Config> for TcpOption<'_> {
+    fn cfmt(&self, c: &Config, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             TcpOption::Timestamps {
                 timestamp_sent,
                 timestamp_last_received,
-            } => write!(f, "Timestamps({timestamp_sent}, {timestamp_last_received})"),
+            } => write!(
+                f,
+                "{}Timestamps({timestamp_sent}, {timestamp_last_received}){}",
+                c.color.common_options(),
+                c.color.reset()
+            ),
             TcpOption::Unknown { kind, data } => {
-                write!(f, "{kind}({})", data.encode_hex::<String>())
+                write!(
+                    f,
+                    "{kind}({}{}{})",
+                    c.color.hex(),
+                    data.encode_hex::<String>(),
+                    c.color.reset()
+                )
             }
         }
     }
@@ -79,9 +93,6 @@ impl TCP<'_> {
         if self.flags & 0x20 > 0 {
             write!(f, "U")?;
         }
-        if self.is_ack() {
-            write!(f, "A")?;
-        }
         if self.flags & 0x08 > 0 {
             write!(f, "P")?;
         }
@@ -94,11 +105,15 @@ impl TCP<'_> {
         if self.flags & 0x01 > 0 {
             write!(f, "F")?;
         }
-        c.color.reset().fmt(f)?;
-        for opt in &self.options {
-            write!(f, " {opt}")?;
+        if self.is_ack() {
+            write!(f, ".")?;
         }
-
+        c.color.reset().fmt(f)?;
+        if c.vis.transport_layer >= DetailLevel::Complete {
+            for opt in &self.options {
+                write!(f, " {}", opt.with(c))?;
+            }
+        }
         Ok(())
     }
 }

@@ -1,5 +1,6 @@
 use std::{
     collections::{hash_map::Entry, HashMap},
+    fmt::Display,
     net::Ipv4Addr,
 };
 
@@ -11,7 +12,10 @@ use nom::{
     IResult,
 };
 
-use crate::{config::Config, fmt_with_ctx::CDisplay};
+use crate::{
+    config::{Config, DetailLevel},
+    fmt_with_ctx::CDisplay,
+};
 
 use super::IpProtocol;
 
@@ -49,23 +53,35 @@ impl IPv4<'_> {
         c: &Config,
         f: &mut std::fmt::Formatter<'_>,
     ) -> std::fmt::Result {
+        if self.dont_fragment | self.more_fragments {
+            write!(f, " {}", c.color.flags())?;
+        }
         if self.dont_fragment {
-            write!(f, " DF")?;
+            write!(f, "D")?;
         }
         if self.more_fragments {
-            write!(f, " MF")?;
+            write!(f, "F")?;
         }
         if self.fragment_offset > 0 {
-            write!(f, " offset={}", self.fragment_offset)?;
-        }
-        if self.options.len() > 0 {
             write!(
                 f,
-                " options={}{}{}",
-                c.color.hex(),
-                self.options.encode_hex::<String>(),
-                c.color.reset()
+                " {}offset={}",
+                c.color.common_options(),
+                self.fragment_offset
             )?;
+        }
+        c.color.reset().fmt(f)?;
+        // TODO: Might want to change this to be printed as unusual
+        if c.vis.ip >= DetailLevel::Complete {
+            if self.options.len() > 0 {
+                write!(
+                    f,
+                    " options={}{}{}",
+                    c.color.hex(),
+                    self.options.encode_hex::<String>(),
+                    c.color.reset()
+                )?;
+            }
         }
         Ok(())
     }

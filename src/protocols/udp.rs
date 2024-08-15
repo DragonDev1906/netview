@@ -2,7 +2,10 @@ use std::fmt::Formatter;
 
 use nom::{number::complete::be_u16, sequence::Tuple, IResult};
 
-use crate::{config::Config, fmt_with_ctx::CDisplay};
+use crate::{
+    config::{Config, DetailLevel},
+    fmt_with_ctx::CDisplay,
+};
 
 #[derive(Debug)]
 pub struct UDP {
@@ -12,14 +15,17 @@ pub struct UDP {
 
 impl CDisplay<&Config> for UDP {
     fn cfmt(&self, c: &Config, f: &mut Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "{}{}->{}{}",
-            self.src_port,
-            c.color.syntax(),
-            c.color.reset(),
-            self.dst_port
-        )
+        if c.vis.transport_layer >= DetailLevel::Minimal {
+            write!(
+                f,
+                "{}{}->{}{}",
+                self.src_port,
+                c.color.syntax(),
+                c.color.reset(),
+                self.dst_port
+            )?;
+        }
+        Ok(())
     }
 }
 
