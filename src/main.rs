@@ -1,4 +1,5 @@
 use std::fmt::{Display, Write};
+use std::io::Write as _;
 
 use config::Config;
 use fmt_with_ctx::CDisplay;
@@ -29,9 +30,11 @@ mod unix {
     //! through libc).
     pub mod port2process;
 }
+mod tui;
 
 use libc::iface::interface_addresses;
 use libc::raw_socket::RawSocket;
+use tui::Area;
 
 // About promisceus mode (C): https://stackoverflow.com/questions/114804/reading-from-a-promiscuous-network-device
 
@@ -143,6 +146,28 @@ impl From<[u8; 6]> for MacAddr {
 }
 
 fn main() {
+    tui::clear();
+    std::io::stdout().flush().unwrap();
+    let mut area = Area {
+        x: 1,
+        y: 1,
+        w: 20,
+        h: 20,
+    };
+    let mut i = 31;
+    while !area.empty() {
+        let b = tui::Box {
+            area,
+            border_color: &format!("\x1b[{i}m"),
+        };
+        b.draw(Some("\x1b[0mHello"), true);
+        area = b.inner();
+        i += 1;
+    }
+    print!("\x1b[0m");
+}
+
+fn main2() {
     // UI configuration
     let config = Config::default();
 
