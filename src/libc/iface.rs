@@ -1,4 +1,7 @@
-use std::{ffi::CStr, ptr::null_mut};
+use std::{
+    ffi::{CStr, OsString},
+    ptr::null_mut,
+};
 
 use crate::{
     libc::c::{AF_INET, AF_INET6, AF_PACKET},
@@ -16,6 +19,13 @@ pub fn index2name(ifindex: u32) -> Option<String> {
     if ret.is_null() {
         None
     } else {
+        // There are probably better ways, but this works
+        for i in 0..buf.len() {
+            if buf[i] == 0 {
+                buf.truncate(i);
+                break;
+            }
+        }
         Some(String::from_utf8(buf).expect("iface name to be valid UTF-8"))
     }
 }
@@ -24,7 +34,6 @@ pub fn index2name(ifindex: u32) -> Option<String> {
 pub fn interface_addresses() -> Vec<IfAddr> {
     // Get the data from libc
     let linked_list = IfAddrsList::get();
-    dbg!(&linked_list);
 
     let mut out = vec![];
 
@@ -41,7 +50,6 @@ pub fn interface_addresses() -> Vec<IfAddr> {
             AF_INET => {
                 let addr = unsafe { (c.addr as *const SockAddrInet4).as_ref() }.unwrap();
                 let netmask = unsafe { (c.netmask as *const SockAddrInet4).as_ref() }.unwrap();
-                dbg!(&name, &addr, &netmask);
                 // TODO: I'm not sure what addr.port does, might be useful
                 Address::Ipv4 {
                     addr: addr.addr.into(),
@@ -50,7 +58,6 @@ pub fn interface_addresses() -> Vec<IfAddr> {
             }
             AF_INET6 => {
                 let addr = unsafe { (c.addr as *const SockAddrInet6).as_ref() }.unwrap();
-                dbg!(&name, &addr);
                 // TODO: I'm not sure what addr.port does, might be useful
                 Address::Ipv6 {
                     addr: addr.addr.into(),
@@ -58,7 +65,6 @@ pub fn interface_addresses() -> Vec<IfAddr> {
             }
             AF_PACKET => {
                 let addr = unsafe { (c.addr as *const SockAddrLL).as_ref() }.unwrap();
-                dbg!(&name, &addr);
                 // Address::Ipv6(addr.addr.into())
                 assert_eq!(
                     addr.halen, 6,

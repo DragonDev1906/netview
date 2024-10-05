@@ -25,21 +25,25 @@ impl Box<'_> {
         let max_title_len = self.area.w.saturating_sub(4);
         if max_title_len > 0 {
             if let Some(title) = title {
+                // Default to white for drawing the title (as the caller likely
+                // assumes this to be the case).
                 print!(
-                    "{}┐{}{}┌",
+                    "{}┐\x1b[0m{}{}┌",
                     mc!(self.area.top(), self.area.left() + 1),
-                    truncate_visible(title, max_title_len.into()),
+                    truncate_visible(title, max_title_len.into(), self.area.left().into()),
                     self.border_color
                 )
             }
         }
+        // Be nice to whoever comes after us
+        print!("\x1b[0m")
     }
     pub fn draw_bottom_line(&self) {
         if self.area.empty() {
             return; // Nothing to do
         }
         print!(
-            "{}{}{:─<w$}{}",
+            "{}{}{:─<w$}{}\x1b[0m",
             mc!(self.area.bot(), self.area.left()),
             self.border_color,
             "└",
@@ -73,6 +77,8 @@ impl Box<'_> {
                 );
             }
         }
+        // Be nice to whoever comes after us
+        print!("\x1b[0m")
     }
 
     pub fn draw(&self, title: Option<&str>, fill: bool) {

@@ -1,10 +1,13 @@
+use std::collections::VecDeque;
 use std::fmt::{Display, Write};
 use std::io::Write as _;
+use std::time::Duration;
 
 use config::Config;
 use fmt_with_ctx::CDisplay;
 use fmt_with_ctx::CWith;
 use hex::ToHex;
+use libc::ioctl::get_terminal_size;
 use protocols::ipv4::ReconstructedPayload;
 use protocols::Ethertype;
 use protocols::IpProtocol;
@@ -14,11 +17,13 @@ mod libc {
     //! Functions to interface with the OS using libc.
 
     // Functions from the C stdlib and relevant types/constants.
-    mod c;
+    pub mod c;
     // Safe wrapper around anything related to interfaces.
     pub mod iface;
     // Safe wrapper around raw sockets.
     pub mod raw_socket;
+    // Things related to ioctl (currently just for tui)
+    pub mod ioctl;
 }
 mod config;
 mod fmt_with_ctx;
@@ -34,12 +39,12 @@ mod tui;
 
 use libc::iface::interface_addresses;
 use libc::raw_socket::RawSocket;
-use tui::Area;
+use tui::{truncate_visible, Area, Line};
 
 // About promisceus mode (C): https://stackoverflow.com/questions/114804/reading-from-a-promiscuous-network-device
 
 struct ProtoPrinter<'a> {
-    buf: String,
+    pub buf: String,
     config: &'a Config,
 }
 
@@ -145,29 +150,108 @@ impl From<[u8; 6]> for MacAddr {
     }
 }
 
-fn main() {
-    tui::clear();
-    std::io::stdout().flush().unwrap();
-    let mut area = Area {
-        x: 1,
-        y: 1,
-        w: 20,
-        h: 20,
+// const SIGWINCH: i32 = 28;
+
+// /// Signal handler
+// extern "C" fn signal_handler(signo: i32) {
+//     match signo {
+//         SIGWINCH => {}
+//         _ => {}
+//     }
+// }
+
+fn setup_tui_packets() -> tui::Container {
+    let term_size = get_terminal_size().unwrap();
+    let area: Area = term_size.into();
+    let b = tui::Box {
+        area,
+        border_color: "\x1b[34m",
     };
-    let mut i = 31;
-    while !area.empty() {
-        let b = tui::Box {
-            area,
-            border_color: &format!("\x1b[{i}m"),
-        };
-        b.draw(Some("\x1b[0mHello"), true);
-        area = b.inner();
-        i += 1;
-    }
-    print!("\x1b[0m");
+    tui::clear();
+    b.draw(Some("Packets"), true);
+
+    tui::Container::new(b.inner())
 }
 
-fn main2() {
+fn main() {
+    // for i in 2..=12 {
+    //     println!("{}", truncate_visible("123456789abdef", i, 1));
+    //     println!("{}", truncate_visible("\tx", i, 1));
+    // }
+    // return;
+
+    let mut container = setup_tui_packets();
+    // container.append_line(Line {
+    //     data: "123456789abcdef".to_owned(),
+    //     highlight: false,
+    // });
+    // container.append_line(Line {
+    //     data: "fin".to_owned(),
+    //     highlight: false,
+    // });
+
+    container.draw(None);
+    std::io::stdout().flush().unwrap();
+
+    run(&mut container);
+
+    // c.append_line(Line {
+    //     data: "Hello".to_owned(),
+    //     highlight: false,
+    // });
+    // c.append_line(Line {
+    //     data: "World".to_owned(),
+    //     highlight: false,
+    // });
+    // c.draw(None);
+
+    // std::io::stdout().flush().unwrap();
+    // std::thread::sleep(Duration::from_secs(1));
+    // c.append_missing(|line_num| {
+    //     if line_num <= 20 {
+    //         Some(Line {
+    //             data: format!("Line {line_num}"),
+    //             highlight: false,
+    //         })
+    //     } else {
+    //         None
+    //     }
+    // });
+    // c.draw(Some(8));
+    // std::io::stdout().flush().unwrap();
+
+    // Avoid a bunch of warnings for unused code while testing the tui.
+    // if false {
+    //     main2();
+    // }
+
+    // dbg!(area);
+    // loop {}
+
+    // tui::clear();
+    // std::io::stdout().flush().unwrap();
+    // let mut area = Area {
+    //     x: 1,
+    //     y: 1,
+    //     w: 20,
+    //     h: 20,
+    // };
+    // let mut i = 31;
+    // while !area.empty() {
+    //     let b = tui::Box {
+    //         area,
+    //         border_color: &format!("\x1b[{i}m"),
+    //     };
+    //     b.draw(Some("\x1b[0mHello"), true);
+    //     area = b.inner();
+    //     i += 1;
+    // }
+    // print!("\x1b[0m");
+}
+
+// TODO: We should probable restructure this (allowing packet processing in the
+// background).
+fn run(container: &mut tui::Container) {
     // UI configuration
     let config = Config::default();
 
@@ -177,12 +261,12 @@ fn main2() {
 
     // Fetch information about the interfaces
     let addrs = interface_addresses();
-    dbg!(&addrs);
+    // dbg!(&addrs);
     state.overwrite_iface_addrs(addrs);
 
     // Start listening for packets
     let mut s = RawSocket::open().unwrap();
-    dbg!(&s);
+    // dbg!(&s);
 
     // Read the current port:process mappings just after we opened the socket.
     state.update_port2process();
@@ -239,7 +323,14 @@ fn main2() {
                 pp.add_named_data("LLC", payload);
             }
         }
-        pp.print();
+        // pp.print();
+        container.append_line(Line {
+            data: pp.buf,
+            highlight: false,
+        });
+        container.show_last_line();
+        container.draw(None);
+        std::io::stdout().flush().unwrap();
         // println!("{state}");
     }
 }

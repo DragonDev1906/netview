@@ -1,7 +1,11 @@
 // TODO: Should probably be renamed
 mod r#box;
+mod container;
 
+pub use container::{Container, Line};
 pub use r#box::Box;
+
+use crate::libc::ioctl::TerminalSize;
 
 #[derive(Debug, Copy, Clone)]
 pub struct Area {
@@ -37,6 +41,17 @@ impl Area {
     }
 }
 
+impl From<TerminalSize> for Area {
+    fn from(ts: TerminalSize) -> Self {
+        Self {
+            x: 1,
+            y: 1,
+            w: ts.cols,
+            h: ts.rows,
+        }
+    }
+}
+
 // Move cursor format string
 #[macro_export]
 macro_rules! mc {
@@ -57,7 +72,13 @@ pub fn clear() {
 /// Examples that break this:
 /// - Emojis
 /// - runes adding smething to the previous one
-pub fn truncate_visible(s: &str, max_len: usize) -> &str {
+pub fn truncate_visible(s: &str, max_len: usize, start_col: usize) -> &str {
+    split_at_visible(s, max_len, start_col).0
+}
+
+const TAB_SIZE: usize = 8;
+
+pub fn split_at_visible(s: &str, max_len: usize, start_col: usize) -> (&str, Option<&str>) {
     // Unfortunately this only works for the escape codes specified here. This
     // also doesn't work well for graphemes longer than one rune. But we don't
     // use those.
@@ -76,6 +97,9 @@ pub fn truncate_visible(s: &str, max_len: usize) -> &str {
         } else {
             match c {
                 '\x1b' => in_escape_seq = true,
+                '\t' => {
+                    count = (start_col + count).next_multiple_of(TAB_SIZE) - 1;
+                }
                 _ => count += 1,
             }
         }
@@ -84,11 +108,11 @@ pub fn truncate_visible(s: &str, max_len: usize) -> &str {
             match iter.next() {
                 // Due to iterating over chars we're always at a valid char
                 // boundry.
-                Some((i, _)) => return &s[..i],
+                Some((i, _)) => return (&s[..i], Some(&s[i..])),
                 // Nothing left, return the entire string
                 None => break,
             }
         }
     }
-    s
+    (s, None)
 }

@@ -17,6 +17,9 @@ extern "C" {
     pub fn if_indextoname(ifindex: u32, ifname: *mut u8) -> *const u8;
     pub fn getifaddrs(ifaddrs: *mut *mut IfAddrs) -> i32;
     pub fn freeifaddrs(ifaddrs: *mut IfAddrs);
+
+    pub fn ioctl(fd: i32, op: i32, ...) -> i32;
+    pub fn signal(sig: i32, handler: extern "C" fn(i32)) -> i32;
 }
 
 pub const IF_NAMESIZE: usize = 16; // From the C header
@@ -27,6 +30,8 @@ pub const AF_PACKET: u16 = 17;
 // pub const SOCK_DGRAM: i32 = 2;
 pub const SOCK_RAW: u16 = 3;
 pub const ETH_P_ALL: u16 = 0x0003;
+
+pub const TIOCGWINSZ: u16 = 0x5413;
 
 #[derive(Debug)]
 #[repr(C)]
@@ -76,4 +81,13 @@ pub struct SockAddrLL {
     pub pkttype: u8,   // Packet type
     pub halen: u8,     // Length of address
     pub addr: [u8; 8], // Physical-layer address
+}
+
+#[derive(Default, Debug)]
+#[repr(C)]
+pub struct Winsize {
+    pub ws_row: u16,
+    pub ws_col: u16,
+    pub ws_xpixel: u16, /* unused */
+    pub ws_ypixel: u16, /* unused */
 }
