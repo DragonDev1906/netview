@@ -1,8 +1,10 @@
 // TODO: Should probably be renamed
 mod r#box;
+mod chunked_line;
 mod container;
 
-pub use container::{Container, Line};
+pub use chunked_line::Line;
+pub use container::Container;
 pub use r#box::Box;
 
 use crate::libc::ioctl::TerminalSize;
@@ -84,7 +86,16 @@ pub struct Split<'a> {
     remainder: Option<&'a str>,
 }
 
-pub fn split_at_visible(s: &str, max_len: usize, start_col: usize) -> Split<'_> {
+pub struct RawSplit {
+    len: usize,
+    vis_len: usize,
+}
+
+/// The returned data is only valid as long as the string is not modified. This
+/// allows storing the offsets/lengths in the same struct as the owned string,
+/// which wouldn't be possible with `&str` because Rust doesn't support
+/// self-referential structs (except when they are pinned).
+pub fn split_at_visible_raw(s: &str, max_len: usize, start_col: usize) -> RawSplit {
     // Unfortunately this only works for the escape codes specified here. This
     // also doesn't work well for graphemes longer than one rune. But we don't
     // use those.
@@ -115,10 +126,9 @@ pub fn split_at_visible(s: &str, max_len: usize, start_col: usize) -> Split<'_> 
                 // Due to iterating over chars we're always at a valid char
                 // boundry.
                 Some((i, _)) => {
-                    return Split {
-                        line: &s[..i],
+                    return RawSplit {
+                        len: i,
                         vis_len: count,
-                        remainder: Some(&s[i..]),
                     }
                 }
                 // Nothing left, return the entire string
@@ -126,9 +136,25 @@ pub fn split_at_visible(s: &str, max_len: usize, start_col: usize) -> Split<'_> 
             }
         }
     }
-    Split {
-        line: s,
+    RawSplit {
+        len: s.len(),
         vis_len: count,
-        remainder: None,
+    }
+}
+
+pub fn split_at_visible(s: &str, max_len: usize, start_col: usize) -> Split<'_> {
+    let split = split_at_visible_raw(s, max_len, start_col);
+    if split.len == s.len() {
+        Split {
+            line: s,
+            vis_len: split.vis_len,
+            remainder: None,
+        }
+    } else {
+        Split {
+            line: &s[..split.len],
+            vis_len: split.vis_len,
+            remainder: Some(&s[split.len..]),
+        }
     }
 }

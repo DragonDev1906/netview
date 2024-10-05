@@ -1,8 +1,6 @@
-use std::collections::VecDeque;
 use std::fmt::{Display, Write};
 use std::io::Write as _;
-use std::sync::atomic::{self, AtomicBool, Ordering};
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use config::Config;
 use fmt_with_ctx::CDisplay;
@@ -41,7 +39,7 @@ mod tui;
 
 use libc::iface::interface_addresses;
 use libc::raw_socket::RawSocket;
-use tui::{truncate_visible, Area, Line};
+use tui::{Area, Line};
 
 // About promisceus mode (C): https://stackoverflow.com/questions/114804/reading-from-a-promiscuous-network-device
 
@@ -169,21 +167,18 @@ fn register_signal_handlers() {
     unsafe { signal(SIGWINCH, signal_handler) };
 }
 
-fn draw_fullscreen_box() -> Area {
+fn fullscreen_box() -> tui::Box<'static> {
     let term_size = get_terminal_size().unwrap();
     let area: Area = term_size.into();
-    let b = tui::Box {
+    tui::Box {
         area,
         border_color: "\x1b[34m",
-    };
-    tui::clear();
-    b.draw(Some("Packets"), true);
-
-    b.inner()
+    }
 }
 
-fn setup_tui_packets() -> tui::Container {
-    tui::Container::new(draw_fullscreen_box())
+fn setup_tui_packets() -> (tui::Box<'static>, tui::Container) {
+    let b = fullscreen_box();
+    (b, tui::Container::new(b.inner()))
 }
 
 fn main() {
@@ -195,7 +190,7 @@ fn main() {
     // }
     // return;
 
-    let mut container = setup_tui_packets();
+    let (box_, mut container) = setup_tui_packets();
     // container.append_line(Line {
     //     data: "123456789abcdef".to_owned(),
     //     highlight: false,
@@ -205,10 +200,12 @@ fn main() {
     //     highlight: false,
     // });
 
+    tui::clear();
+    box_.draw(Some("Packets"), false);
     container.draw(None);
     std::io::stdout().flush().unwrap();
 
-    run(&mut container);
+    run(box_, &mut container);
 
     // c.append_line(Line {
     //     data: "Hello".to_owned(),
@@ -266,7 +263,7 @@ fn main() {
 
 // TODO: We should probable restructure this (allowing packet processing in the
 // background).
-fn run(container: &mut tui::Container) {
+fn run(mut box_: tui::Box<'_>, container: &mut tui::Container) {
     // UI configuration
     let config = Config::default();
 
@@ -343,7 +340,8 @@ fn run(container: &mut tui::Container) {
         // we'd do that while waiting for new packets (more responsive tui), but
         // at the moment we're running a single thread and use blocking IO.
         if WINDOW_RESIZED.swap(false, Ordering::Relaxed) {
-            container.resize(draw_fullscreen_box());
+            box_ = fullscreen_box(); // TODO: Add resize function to the box?
+            container.resize(box_.inner());
         }
 
         // pp.print();
@@ -352,6 +350,11 @@ fn run(container: &mut tui::Container) {
             highlight: false,
         });
         container.show_last_line();
+
+        // This avoids havng to output spaces for every single character (tabs
+        // don't overwrite what was previously there).
+        tui::clear();
+        box_.draw(Some("Packets"), false);
         container.draw(None);
         std::io::stdout().flush().unwrap();
         // println!("{state}");

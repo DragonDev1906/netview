@@ -3,12 +3,17 @@
 
 use std::collections::VecDeque;
 
-use crate::{
-    mc,
-    tui::{split_at_visible, truncate_visible},
+use crate::mc;
+
+use super::{
+    chunked_line::{ChunkedLine, Line},
+    Area,
 };
 
-use super::Area;
+pub enum WrappingMode {
+    Truncate,
+    Wrap,
+}
 
 // We store the data here, thus allowing us to later implement things like
 // scrolling (fr the data we still have).
@@ -17,20 +22,18 @@ use super::Area;
 /// correct order.
 pub struct Container {
     pub area: Area,
+    pub mode: WrappingMode,
+
     /// First line to be displayed
     pos: usize,
+
     // List of currently displayed/cached lines (we often have to append/pop, so
     // this makes more sense than a Vec). Our buf contains all lines in a range,
     // but the VecDeque doesn't give us access to its head value, so we have to
     // store it ourselves.
-    buf_head: usize,
-    buf_tail: usize,
-    buf: VecDeque<Line>,
-}
-
-pub struct Line {
-    pub data: String,
-    pub highlight: bool,
+    buf_head: usize, // inclusive
+    buf_tail: usize, // exclusive
+    buf: VecDeque<ChunkedLine>,
 }
 
 // TODO: Keep buffer size in check when appending lines.
@@ -38,6 +41,7 @@ impl Container {
     pub fn new(area: Area) -> Self {
         Self {
             area,
+            mode: WrappingMode::Wrap,
             pos: 0,
             buf_head: 0,
             buf_tail: 0,
@@ -52,28 +56,62 @@ impl Container {
 
     // TODO: Remove from the front if it gets too large.
     pub fn append_line(&mut self, line: Line) {
+        // Pre-compute how/where the line is split, thus making draws
+        // (probably?) faster, as long as the window size doesn't change too
+        // often and we draw the lines more than once (if the latter isn't the
+        // case the output won't really be readable and should be filtered or
+        // paused regardless). When not using line wrapping this is an overhead
+        // that isn't needed, so in theory it could be disabled in that case
+        // (though that would mean computing it when switching between wrapping
+        // and truncating and adds extra complexity).
+        let line = ChunkedLine::new(line, self.area.w.into(), self.area.left().into());
         self.buf.push_back(line);
         self.buf_tail += 1;
     }
 
     // Fill up the missing linies (append and prepend)
-    pub fn append_missing(&mut self, get_line: impl Fn(usize) -> Option<Line>) {
-        while self.buf_tail < self.pos + self.area.h as usize {
-            match get_line(self.buf_tail + 1 as usize) {
-                Some(line) => {
-                    self.buf.push_back(line);
-                    self.buf_tail += 1;
-                }
-                None => return,
+    // pub fn append_missing(&mut self, get_line: impl Fn(usize) -> Option<Line>) {
+    //     while self.buf_tail < self.pos + self.area.h as usize {
+    //         match get_line(self.buf_tail + 1 as usize) {
+    //             Some(line) => {
+    //                 self.buf.push_back(line);
+    //                 self.buf_tail += 1;
+    //             }
+    //             None => return,
+    //         }
+    //     }
+    // }
+
+    fn calculate_pos_wrapping(&self) -> usize {
+        // TODO: We want to show the complete last line at the bottom, if it
+        // doesn't fit: show the start of this line.
+        let mut remaining: usize = self.area.h.into();
+        let mut pos = self.buf_tail;
+        while pos > self.buf_head {
+            pos -= 1;
+            let len = self.buf[pos].chunk_count();
+            if remaining < len {
+                break; // Not enough space for this line
             }
+            remaining -= len;
         }
+        pos + 1
     }
 
     // Move the cursor the minimal distance forward such that the last line is
     // visible.
     // TODO: This should also work in the other direction.
+    // TODO: We may want to change this such that the fist line is not always
+    // printed completely. At the moment the last line can jump around quite a
+    // bit, just so the first line is completely on-screen. Additionally, that
+    // would allow printing something more useful if one line fills the entire
+    // screen/box.
     pub fn show_last_line(&mut self) {
-        let desired_pos = self.buf_tail.saturating_sub(self.area.h as usize);
+        let desired_pos = match self.mode {
+            WrappingMode::Truncate => self.buf_tail.saturating_sub(self.area.h as usize),
+            WrappingMode::Wrap => self.calculate_pos_wrapping(),
+        };
+
         if self.pos < desired_pos {
             self.pos = desired_pos;
         }
@@ -87,6 +125,7 @@ impl Container {
         let mut i = 0;
         // Print all lines in the buffer
         for line in self.buf.range(self.pos..) {
+            // Stop when we reached the end, truncating the last line if needed.
             if i + self.area.top() > self.area.bot() {
                 return;
             }
@@ -94,32 +133,62 @@ impl Container {
                 Some(nr) => self.pos + i as usize == nr,
                 None => false,
             };
-            self.print_line(self.area.top() + i, line, highlight);
+            // TODO: Enable wrapping based on boolean.
+            match self.mode {
+                WrappingMode::Truncate => {
+                    let (s, visible_len) = line.at(0);
+                    self.print_line(self.area.top() + i, "", 0, true); // TODO: Remove
+                    self.print_line(
+                        self.area.top() + i,
+                        s,
+                        visible_len,
+                        line.highlight || highlight,
+                    );
+                    i += 1;
+                }
+                WrappingMode::Wrap => {
+                    // We currently don't have the Iterator trait implemented
+                    // for this, and we cannot use the existing one because it
+                    // doesn't give us visible_len.
+                    for chunk_index in 0..line.chunk_count() {
+                        let (s, visible_len) = line.at(chunk_index);
+                        self.print_line(
+                            self.area.top() + i,
+                            s,
+                            visible_len,
+                            line.highlight || highlight,
+                        );
+                        i += 1;
+
+                        // Stop when we reached the end, truncating the last line if needed.
+                        if i + self.area.top() > self.area.bot() {
+                            return;
+                        }
+                    }
+                }
+            }
+        }
+
+        // Clear the remaining lines, we don't have data for them. These can be
+        // filled with old data if the window size changed or the position is
+        // moved towards the end.
+        while i + self.area.top() <= self.area.bot() {
+            self.print_line(self.area.top() + i, "", 0, false);
             i += 1;
         }
     }
 
     // TODO: For now we always truncate, but we probably want to allow wrapping
     // behavior, too if desired.
-    fn print_line(&self, x: u16, line: &Line, highlight: bool) {
-        let split = split_at_visible(&line.data, self.area.w.into(), self.area.left().into());
-        // TODO: This can result in wrong output if the line ends with a tab.
-        let adjusted_width =
-            ((self.area.w as usize) + split.line.len()).saturating_sub(split.vis_len);
+    fn print_line(&self, x: u16, s: &str, visible_len: usize, highlight: bool) {
+        // TODO: This can (probably) result in wrong output if the line ends with a tab.
+        let adjusted_width = ((self.area.w as usize) + s.len()).saturating_sub(visible_len);
         print!(
             "{}{}{: <w$}{}", //
             mc!(x, self.area.left()),
-            if line.highlight || highlight {
-                "\x1b[44m"
-            } else {
-                ""
-            },
-            split.line,
-            if line.highlight || highlight {
-                "\x1b[0m"
-            } else {
-                ""
-            },
+            if highlight { "\x1b[44m" } else { "" },
+            s,
+            if highlight { "\x1b[0m" } else { "" },
             w = adjusted_width,
         );
     }
