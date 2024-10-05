@@ -3,7 +3,10 @@
 
 use std::collections::VecDeque;
 
-use crate::{mc, tui::truncate_visible};
+use crate::{
+    mc,
+    tui::{split_at_visible, truncate_visible},
+};
 
 use super::Area;
 
@@ -94,7 +97,10 @@ impl Container {
     // TODO: For now we always truncate, but we probably want to allow wrapping
     // behavior, too if desired.
     fn print_line(&self, x: u16, line: &Line, highlight: bool) {
-        let truncated = truncate_visible(&line.data, self.area.w.into(), self.area.left().into());
+        let split = split_at_visible(&line.data, self.area.w.into(), self.area.left().into());
+        // TODO: This can result in wrong output if the line ends with a tab.
+        let adjusted_width =
+            ((self.area.w as usize) + split.line.len()).saturating_sub(split.vis_len);
         print!(
             "{}{}{: <w$}{}", //
             mc!(x, self.area.left()),
@@ -103,13 +109,13 @@ impl Container {
             } else {
                 ""
             },
-            truncated,
+            split.line,
             if line.highlight || highlight {
                 "\x1b[0m"
             } else {
                 ""
             },
-            w = self.area.w.into(),
+            w = adjusted_width,
         );
     }
 }

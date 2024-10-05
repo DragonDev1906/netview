@@ -73,19 +73,25 @@ pub fn clear() {
 /// - Emojis
 /// - runes adding smething to the previous one
 pub fn truncate_visible(s: &str, max_len: usize, start_col: usize) -> &str {
-    split_at_visible(s, max_len, start_col).0
+    split_at_visible(s, max_len, start_col).line
 }
 
 const TAB_SIZE: usize = 8;
 
-pub fn split_at_visible(s: &str, max_len: usize, start_col: usize) -> (&str, Option<&str>) {
+pub struct Split<'a> {
+    line: &'a str,
+    vis_len: usize,
+    remainder: Option<&'a str>,
+}
+
+pub fn split_at_visible(s: &str, max_len: usize, start_col: usize) -> Split<'_> {
     // Unfortunately this only works for the escape codes specified here. This
     // also doesn't work well for graphemes longer than one rune. But we don't
     // use those.
     let mut count = 0;
     let mut in_escape_seq = false;
     let mut iter = s.char_indices().into_iter();
-    // Cannot use a for loop because that woul mean we can't manually use next()
+    // Cannot use a for loop because that would mean we can't manually use next()
     // in the body.
     while let Some((_, c)) = iter.next() {
         if in_escape_seq {
@@ -108,11 +114,21 @@ pub fn split_at_visible(s: &str, max_len: usize, start_col: usize) -> (&str, Opt
             match iter.next() {
                 // Due to iterating over chars we're always at a valid char
                 // boundry.
-                Some((i, _)) => return (&s[..i], Some(&s[i..])),
+                Some((i, _)) => {
+                    return Split {
+                        line: &s[..i],
+                        vis_len: count,
+                        remainder: Some(&s[i..]),
+                    }
+                }
                 // Nothing left, return the entire string
                 None => break,
             }
         }
     }
-    (s, None)
+    Split {
+        line: s,
+        vis_len: count,
+        remainder: None,
+    }
 }
