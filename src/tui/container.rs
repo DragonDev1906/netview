@@ -45,6 +45,11 @@ impl Container {
         }
     }
 
+    /// Note: This does not print
+    pub fn resize(&mut self, area: Area) {
+        self.area = area;
+    }
+
     // TODO: Remove from the front if it gets too large.
     pub fn append_line(&mut self, line: Line) {
         self.buf.push_back(line);

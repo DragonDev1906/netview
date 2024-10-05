@@ -1,12 +1,14 @@
 use std::collections::VecDeque;
 use std::fmt::{Display, Write};
 use std::io::Write as _;
+use std::sync::atomic::{self, AtomicBool, Ordering};
 use std::time::Duration;
 
 use config::Config;
 use fmt_with_ctx::CDisplay;
 use fmt_with_ctx::CWith;
 use hex::ToHex;
+use libc::c::signal;
 use libc::ioctl::get_terminal_size;
 use protocols::ipv4::ReconstructedPayload;
 use protocols::Ethertype;
@@ -150,17 +152,24 @@ impl From<[u8; 6]> for MacAddr {
     }
 }
 
-// const SIGWINCH: i32 = 28;
+const SIGWINCH: i32 = 28;
+static WINDOW_RESIZED: AtomicBool = AtomicBool::new(false);
 
-// /// Signal handler
-// extern "C" fn signal_handler(signo: i32) {
-//     match signo {
-//         SIGWINCH => {}
-//         _ => {}
-//     }
-// }
+/// Signal handler
+extern "C" fn signal_handler(signo: i32) {
+    match signo {
+        SIGWINCH => WINDOW_RESIZED.store(true, Ordering::Relaxed),
+        _ => {}
+    }
+}
 
-fn setup_tui_packets() -> tui::Container {
+fn register_signal_handlers() {
+    // TODO: This should perhaps be changed to sigaction.
+    // See https://www.man7.org/linux/man-pages/man2/signal.2.html
+    unsafe { signal(SIGWINCH, signal_handler) };
+}
+
+fn draw_fullscreen_box() -> Area {
     let term_size = get_terminal_size().unwrap();
     let area: Area = term_size.into();
     let b = tui::Box {
@@ -170,10 +179,16 @@ fn setup_tui_packets() -> tui::Container {
     tui::clear();
     b.draw(Some("Packets"), true);
 
-    tui::Container::new(b.inner())
+    b.inner()
+}
+
+fn setup_tui_packets() -> tui::Container {
+    tui::Container::new(draw_fullscreen_box())
 }
 
 fn main() {
+    register_signal_handlers();
+
     // for i in 2..=12 {
     //     println!("{}", truncate_visible("123456789abdef", i, 1));
     //     println!("{}", truncate_visible("\tx", i, 1));
@@ -323,6 +338,14 @@ fn run(container: &mut tui::Container) {
                 pp.add_named_data("LLC", payload);
             }
         }
+
+        // TODO: For now we only update the UI when receiving a packet, ideally
+        // we'd do that while waiting for new packets (more responsive tui), but
+        // at the moment we're running a single thread and use blocking IO.
+        if WINDOW_RESIZED.swap(false, Ordering::Relaxed) {
+            container.resize(draw_fullscreen_box());
+        }
+
         // pp.print();
         container.append_line(Line {
             data: pp.buf,
