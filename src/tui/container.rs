@@ -3,7 +3,7 @@
 
 use std::collections::VecDeque;
 
-use crate::mc;
+use crate::{mc, tui::filter_style_escape_sequences};
 
 use super::{
     chunked_line::{ChunkedLine, Line},
@@ -26,6 +26,7 @@ pub struct Container {
 
     /// First line to be displayed
     pos: usize,
+    chunk_index: usize, // Allow the first line to start in-between line beginnings.
 
     // List of currently displayed/cached lines (we often have to append/pop, so
     // this makes more sense than a Vec). Our buf contains all lines in a range,
@@ -43,6 +44,7 @@ impl Container {
             area,
             mode: WrappingMode::Wrap,
             pos: 0,
+            chunk_index: 0,
             buf_head: 0,
             buf_tail: 0,
             buf: VecDeque::default(),
@@ -82,20 +84,23 @@ impl Container {
     //     }
     // }
 
-    fn calculate_pos_wrapping(&self) -> usize {
+    fn calculate_pos_wrapping(&mut self) {
         // TODO: We want to show the complete last line at the bottom, if it
         // doesn't fit: show the start of this line.
         let mut remaining: usize = self.area.h.into();
         let mut pos = self.buf_tail;
-        while pos > self.buf_head {
+        while pos > self.buf_head && remaining > 0 {
             pos -= 1;
             let len = self.buf[pos].chunk_count();
-            if remaining < len {
-                break; // Not enough space for this line
+            if remaining <= len {
+                self.pos = pos;
+                self.chunk_index = len - remaining;
+                return;
             }
             remaining -= len;
         }
-        pos + 1
+        self.pos = pos;
+        self.chunk_index = 0;
     }
 
     // Move the cursor the minimal distance forward such that the last line is
@@ -107,13 +112,12 @@ impl Container {
     // would allow printing something more useful if one line fills the entire
     // screen/box.
     pub fn show_last_line(&mut self) {
-        let desired_pos = match self.mode {
-            WrappingMode::Truncate => self.buf_tail.saturating_sub(self.area.h as usize),
+        match self.mode {
+            WrappingMode::Truncate => {
+                self.pos = self.buf_tail.saturating_sub(self.area.h as usize);
+                self.chunk_index = 0;
+            }
             WrappingMode::Wrap => self.calculate_pos_wrapping(),
-        };
-
-        if self.pos < desired_pos {
-            self.pos = desired_pos;
         }
     }
 
@@ -147,10 +151,21 @@ impl Container {
                     i += 1;
                 }
                 WrappingMode::Wrap => {
+                    // Make sure to print the style escape sequences, otherwise
+                    // the incomplete lines will have the wrong style.
+                    let start_chunk_index = if i == 0 {
+                        let style_codes =
+                            filter_style_escape_sequences(line.chunk_range(0..self.chunk_index))
+                                .expect("escape sequences not to cross chunk borders");
+                        print!("{}", style_codes);
+                        self.chunk_index
+                    } else {
+                        0
+                    };
                     // We currently don't have the Iterator trait implemented
                     // for this, and we cannot use the existing one because it
                     // doesn't give us visible_len.
-                    for chunk_index in 0..line.chunk_count() {
+                    for chunk_index in start_chunk_index..line.chunk_count() {
                         let (s, visible_len) = line.at(chunk_index);
                         self.print_line(
                             self.area.top() + i,

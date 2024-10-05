@@ -158,3 +158,47 @@ pub fn split_at_visible(s: &str, max_len: usize, start_col: usize) -> Split<'_> 
         }
     }
 }
+
+/// Read style information from a string with ansi color codes and return a
+/// short way to represent the same style. This string doesn't contain visible
+/// characters outside of the ansi escape code.
+///
+/// At the moment this does not return the shortest possible escape code and may
+/// contain style changes that do not have an effect on the final output.
+///
+/// This probably doesn't support all escape codes that impact the style.
+///
+/// # Returns
+/// Returns None if the string ends with an unfinished escape sequence
+pub fn filter_style_escape_sequences(mut s: &str) -> Option<String> {
+    let mut out = "".to_string();
+    while let Some(pos) = s.find("\x1b[") {
+        // > finally by a single "final byte" in the range 0x40–0x7E (ASCII @A–Z[\]^_`a–z{|}~)
+        //
+        // Length of the escape sequence
+        let len = (&s[pos + 2..]).find(|c| (c as u32) >= 0x40 && (c as u32) < 0x80)?;
+        let (escape_seq, remainder) = (&s[pos..]).split_at(len + 3);
+        // Do some basic matching to shorten the sequence a bit. This
+        // doesn't mean we generate the shortest sequence, but we are often
+        // resetting the styles in the escape sequences we use. While
+        // testing the output sequence was always the most compact one
+        // possible. This may change in the future of course.
+        match escape_seq {
+            // Ignore non-style related escape sequences (shouldn't be in our data)
+            seq if !seq.ends_with('m') => {}
+            // Ignore all previous sequences if we encounter a "reset style".
+            "\x1b[m" | "\x1b[0m" => out.truncate(0),
+            // Do the same if the new one starts with a reset, then insert the
+            // rest of the escape sequence.
+            seq if seq.starts_with("\x1b[0;") => {
+                out.truncate(0);
+                out += "\x1b[";
+                out += &seq[4..];
+            }
+            // Output all other style escape codes.
+            seq => out += seq,
+        }
+        s = remainder
+    }
+    Some(out)
+}

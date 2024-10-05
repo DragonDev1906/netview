@@ -1,4 +1,4 @@
-use std::ops::Index;
+use std::ops::{Bound, Index, RangeBounds};
 
 use super::split_at_visible_raw;
 
@@ -52,6 +52,25 @@ impl ChunkedLine {
     }
     pub fn chunk_count(&self) -> usize {
         self.chunks.len()
+    }
+
+    pub fn chunk_range(&self, range: impl RangeBounds<usize>) -> &str {
+        let end = match range.end_bound() {
+            Bound::Included(pos) if *pos < self.chunks.len() => {
+                self.chunks[*pos].start + self.chunks[*pos].len
+            }
+            Bound::Included(_) => panic!("out of bounds"),
+            Bound::Excluded(pos) if *pos < self.chunks.len() => self.chunks[*pos].start,
+            Bound::Excluded(pos) if *pos == self.chunks.len() => self.data.len(),
+            Bound::Excluded(_) => panic!("out of bounds"),
+            Bound::Unbounded => self.data.len(),
+        };
+        let start = match range.start_bound() {
+            Bound::Included(pos) => self.chunks[*pos].start,
+            Bound::Excluded(pos) => self.chunks[*pos + 1].start,
+            Bound::Unbounded => 0,
+        };
+        &self.data[start..end]
     }
 
     pub fn at(&self, index: usize) -> (&str, usize) {
