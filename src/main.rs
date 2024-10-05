@@ -201,7 +201,7 @@ fn main() {
     // });
 
     tui::clear();
-    box_.draw(Some("Packets"), false);
+    box_.draw(Some("\x1b[1mPackets"), false);
     container.draw(None);
     std::io::stdout().flush().unwrap();
 
@@ -354,7 +354,7 @@ fn run(mut box_: tui::Box<'_>, container: &mut tui::Container) {
         // This avoids havng to output spaces for every single character (tabs
         // don't overwrite what was previously there).
         tui::clear();
-        box_.draw(Some("Packets"), false);
+        box_.draw(Some("\x1b[1mPackets"), false);
         container.draw(None);
         std::io::stdout().flush().unwrap();
         // println!("{state}");
