@@ -32,24 +32,18 @@ impl ChunkedLine {
         // recombining them if `max_len` changes is hard/impractical. Therefore
         // we store the byte offsets into the string. Even though it means the
         // risk of various indexing/off-by-one errors.
-        let mut chunks = vec![];
-        let mut pos = 0;
-        while line.data.len() > pos {
-            let split = split_at_visible_raw(&line.data[pos..], max_len, start_col);
-            chunks.push(ChunkData {
-                start: pos,
-                len: split.len,
-                visible_len: split.vis_len,
-            });
-            pos += split.len;
-        }
 
         ChunkedLine {
+            chunks: compute_chunks(&line.data, max_len, start_col),
             highlight: line.highlight,
             data: line.data,
-            chunks,
         }
     }
+
+    pub fn resize(&mut self, max_len: usize, start_col: usize) {
+        self.chunks = compute_chunks(&self.data, max_len, start_col)
+    }
+
     pub fn chunk_count(&self) -> usize {
         self.chunks.len()
     }
@@ -81,6 +75,21 @@ impl ChunkedLine {
         let s = &self.data[chunk.start..chunk.start + chunk.len];
         (s, chunk.visible_len)
     }
+}
+
+fn compute_chunks(data: &str, max_len: usize, start_col: usize) -> Vec<ChunkData> {
+    let mut chunks = vec![];
+    let mut pos = 0;
+    while data.len() > pos {
+        let split = split_at_visible_raw(&data[pos..], max_len, start_col);
+        chunks.push(ChunkData {
+            start: pos,
+            len: split.len,
+            visible_len: split.vis_len,
+        });
+        pos += split.len;
+    }
+    chunks
 }
 
 impl Index<usize> for ChunkedLine {

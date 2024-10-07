@@ -1,14 +1,9 @@
 //! Tools for putting text into an area (mainly useful when combined with a
 //! Box).
 
-use std::collections::VecDeque;
+use crate::mc;
 
-use crate::{mc, tui::filter_style_escape_sequences};
-
-use super::{
-    chunked_line::{ChunkedLine, Line},
-    Area,
-};
+use super::{chunked_line::ChunkedLine, filter_style_escape_sequences, Area, Line, LineBuffer};
 
 pub enum WrappingMode {
     Truncate,
@@ -28,13 +23,8 @@ pub struct Container {
     pos: usize,
     chunk_index: usize, // Allow the first line to start in-between line beginnings.
 
-    // List of currently displayed/cached lines (we often have to append/pop, so
-    // this makes more sense than a Vec). Our buf contains all lines in a range,
-    // but the VecDeque doesn't give us access to its head value, so we have to
-    // store it ourselves.
-    buf_head: usize, // inclusive
-    buf_tail: usize, // exclusive
-    buf: VecDeque<ChunkedLine>,
+    // List of currently displayed/cached lines (and some extra)
+    buf: LineBuffer<ChunkedLine>,
 }
 
 // TODO: Keep buffer size in check when appending lines.
@@ -45,15 +35,38 @@ impl Container {
             mode: WrappingMode::Wrap,
             pos: 0,
             chunk_index: 0,
-            buf_head: 0,
-            buf_tail: 0,
-            buf: VecDeque::default(),
+            buf: LineBuffer::new(),
         }
     }
 
-    /// Note: This does not print
+    /// Note: This does not print/draw anything
+    ///
+    /// Note: This does not move the position such that the currently selected
+    /// line (that concept doesn't exist here, at least not yet) stays
+    /// on-screen. The first line will stay the first line.
+    ///
+    /// Note: This does not reduce the buffer size when the window size changes.
+    /// Which shouldn't be an issue, as the buffer size is only a rough limit
+    /// that should be larger than the actual window size.
     pub fn resize(&mut self, area: Area) {
         self.area = area;
+
+        // Resize all the cached lines
+        let max_len = self.max_len();
+        let start_col = self.start_col();
+        for line in &mut self.buf {
+            line.resize(max_len, start_col);
+        }
+    }
+
+    fn max_len(&self) -> usize {
+        self.area.w.into()
+    }
+    fn start_col(&self) -> usize {
+        self.area.left().into()
+    }
+    fn max_buf_size(&self) -> usize {
+        2 * (self.area.h as usize)
     }
 
     // TODO: Remove from the front if it gets too large.
@@ -66,9 +79,11 @@ impl Container {
         // that isn't needed, so in theory it could be disabled in that case
         // (though that would mean computing it when switching between wrapping
         // and truncating and adds extra complexity).
-        let line = ChunkedLine::new(line, self.area.w.into(), self.area.left().into());
+        let line = ChunkedLine::new(line, self.max_len(), self.start_col());
+        if self.buf.len() >= self.max_buf_size() {
+            self.buf.pop_front();
+        }
         self.buf.push_back(line);
-        self.buf_tail += 1;
     }
 
     // Fill up the missing linies (append and prepend)
@@ -88,8 +103,8 @@ impl Container {
         // TODO: We want to show the complete last line at the bottom, if it
         // doesn't fit: show the start of this line.
         let mut remaining: usize = self.area.h.into();
-        let mut pos = self.buf_tail;
-        while pos > self.buf_head && remaining > 0 {
+        let mut pos = self.buf.tail_idx();
+        while pos > self.buf.head_idx() && remaining > 0 {
             pos -= 1;
             let len = self.buf[pos].chunk_count();
             if remaining <= len {
@@ -114,7 +129,7 @@ impl Container {
     pub fn show_last_line(&mut self) {
         match self.mode {
             WrappingMode::Truncate => {
-                self.pos = self.buf_tail.saturating_sub(self.area.h as usize);
+                self.pos = self.buf.tail_idx().saturating_sub(self.area.h as usize);
                 self.chunk_index = 0;
             }
             WrappingMode::Wrap => self.calculate_pos_wrapping(),

@@ -2,9 +2,11 @@
 mod r#box;
 mod chunked_line;
 mod container;
+mod line_buffer;
 
 pub use chunked_line::Line;
 pub use container::Container;
+pub use line_buffer::LineBuffer;
 pub use r#box::Box;
 
 use crate::libc::ioctl::TerminalSize;
