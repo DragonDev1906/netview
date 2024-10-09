@@ -394,7 +394,7 @@ fn handle_udp(
     payload: &[u8],
 ) {
     let (payload, udp) = protocols::udp(payload).unwrap();
-    pp.add_named(protocol, &udp);
+    pp.add_named(protocol, ifaware::udp(&udp, &state.port2process));
 
     // TODO: For now we only decode for the well known ports, instead of trying
     // different protocols when the normal one didn't work.

@@ -1,10 +1,14 @@
-use std::{collections::HashMap, fmt::Display, net::Ipv4Addr};
+use std::{
+    collections::HashMap,
+    fmt::{Display, Formatter},
+    net::Ipv4Addr,
+};
 
 use crate::{
     config::{Config, DetailLevel},
     fmt_with_ctx::CDisplay,
     libc::iface::{Address, IfAddr},
-    protocols::{ethernet::Ethernet, ipv4::IPv4, tcp::TCP},
+    protocols::{ethernet::Ethernet, ipv4::IPv4, tcp::TCP, udp::UDP},
     state::Identity,
     unix::port2process::{Port, Process},
     MacAddr,
@@ -241,6 +245,59 @@ impl CDisplay<&Config> for TcpWithProcess<'_> {
         if c.vis.transport_layer >= DetailLevel::Details {
             write!(f, " ")?;
             self.tcp.fmt_details(c, f)?;
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug)]
+pub struct UdpWithProcess<'a> {
+    pub udp: &'a UDP,
+    pub src_process: Option<Process>,
+    pub dst_process: Option<Process>,
+}
+
+pub fn udp<'a>(udp: &'a UDP, port2process: &HashMap<Port, Process>) -> UdpWithProcess<'a> {
+    UdpWithProcess {
+        udp,
+        src_process: port2process.get(&Port::UDP(udp.src_port)).cloned(),
+        dst_process: port2process.get(&Port::UDP(udp.dst_port)).cloned(),
+    }
+}
+
+impl CDisplay<&Config> for UdpWithProcess<'_> {
+    fn cfmt(&self, c: &Config, f: &mut Formatter<'_>) -> std::fmt::Result {
+        if c.vis.transport_layer >= DetailLevel::Minimal {
+            self.udp.src_port.fmt(f)?;
+            if let Some(process) = &self.src_process {
+                write!(
+                    f,
+                    "({}{}{}[{}]{})",
+                    c.color.process(),
+                    process.name,
+                    c.color.pid(),
+                    process.pid,
+                    c.color.reset(),
+                )?;
+            }
+            write!(
+                f,
+                "{}->{}{}",
+                c.color.syntax(),
+                c.color.reset(),
+                self.udp.dst_port
+            )?;
+            if let Some(process) = &self.dst_process {
+                write!(
+                    f,
+                    "({}{}{}[{}]{})",
+                    c.color.process(),
+                    process.name,
+                    c.color.pid(),
+                    process.pid,
+                    c.color.reset(),
+                )?;
+            }
         }
         Ok(())
     }

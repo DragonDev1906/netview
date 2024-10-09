@@ -10,7 +10,8 @@ use nom::{
 pub enum Port {
     TCP(u16),
     TCP6(u16),
-    // UDP(u16),
+    UDP(u16),
+    // UDP6(u16),
 }
 
 #[derive(Debug, Clone)]
@@ -143,7 +144,7 @@ fn read_process_name(pid: usize) -> io::Result<String> {
         .to_owned())
 }
 
-fn proc_net_tcp(i: &str) -> (u16, usize) {
+fn proc_net(i: &str) -> (u16, usize) {
     let fields: Vec<&str> = i.split_ascii_whitespace().collect();
     assert!(fields.len() >= 10, "'/proc/net/tcp' to be well formed");
 
@@ -160,15 +161,22 @@ fn read_inode2port_mapping() -> io::Result<HashMap<usize, Port>> {
     // TCP
     let i = std::fs::read_to_string(format!("/proc/net/tcp"))?;
     for line in i.lines().skip(1) {
-        let (port, ino) = proc_net_tcp(line);
+        let (port, ino) = proc_net(line);
         map.insert(ino, Port::TCP(port));
     }
 
     // TCP (over IPv6)
     let i = std::fs::read_to_string(format!("/proc/net/tcp6"))?;
     for line in i.lines().skip(1) {
-        let (port, ino) = proc_net_tcp(line);
+        let (port, ino) = proc_net(line);
         map.insert(ino, Port::TCP6(port));
+    }
+
+    // UDP
+    let i = std::fs::read_to_string(format!("/proc/net/udp"))?;
+    for line in i.lines().skip(1) {
+        let (port, ino) = proc_net(line);
+        map.insert(ino, Port::UDP(port));
     }
 
     Ok(map)
