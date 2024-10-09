@@ -200,7 +200,7 @@ fn main() {
     //     highlight: false,
     // });
 
-    tui::clear();
+    tui::clear_keep_scrollback();
     box_.draw(Some("\x1b[1mPackets"), false);
     container.draw(None);
     std::io::stdout().flush().unwrap();
@@ -353,7 +353,7 @@ fn run(mut box_: tui::Box<'_>, container: &mut tui::Container) {
 
         // This avoids havng to output spaces for every single character (tabs
         // don't overwrite what was previously there).
-        tui::clear();
+        tui::clear_no_scrollback();
         box_.draw(Some("\x1b[1mPackets"), false);
         container.draw(None);
         std::io::stdout().flush().unwrap();

@@ -64,8 +64,20 @@ macro_rules! mc {
     };
 }
 
-pub fn clear() {
-    print!("\x1b[2J");
+pub fn clear_keep_scrollback() {
+    // On first application start we want to keep the preious commands in the
+    // scrollback buffer. There has to be a way to reset the terminal to the
+    // state it was in before we started executing (less does so), but as of now
+    // I don't know how. I'm also not sure if we actually want that. At the
+    // moment (at least while developing) it is nice to see the previous output
+    // after exiting.
+    print!("\x1b[2J")
+}
+
+pub fn clear_no_scrollback() {
+    // `\x1b[2m` results in our output spamming the scrollback buffer, this
+    // doesn't.
+    print!("\x1b[H\x1b[J");
 }
 
 /// Truncate a byte after `max_len` visible (non-escape-sequence) characters
