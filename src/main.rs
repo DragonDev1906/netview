@@ -377,7 +377,51 @@ fn handle_ip(
             state.apply_generic_tcp(link, &tcp);
             // TODO: ifaware::tcp doesn't work for IPv6
             pp.add_named(protocol, ifaware::tcp(&tcp, &state.port2process));
+
+            // TODO: Reconstruct TCP (otherwise we'll have problems parsing
+            // anything on it that is longer than one frame).
+
             pp.add_data(payload);
+            /*
+            dbg!(&tcp);
+            dbg!(&payload.encode_hex::<String>());
+            // TODO: Properly handle the direction (which is relevant for tcp),
+            // at the moment this can only handle client->server messages
+            match tcp.dst_port {
+                443 | 1337 => {
+                    // Ignore tcb handshake which doesn't contain data.
+                    if !payload.is_empty() {
+                        match protocols::tls13(payload) {
+                            Ok((_, client2server)) => {
+                                dbg!(client2server);
+                            }
+                            Err(e) => write!(std::io::stderr(), "TLS error: {e}\n").unwrap(),
+                        }
+                    }
+                }
+                _ => {
+                    pp.add_data(payload);
+                }
+            }
+            // TODO: This is not right, but it allows testing both directions
+            // while we don't track the direction.
+            match tcp.src_port {
+                443 | 1337 => {
+                    // Ignore tcb handshake which doesn't contain data.
+                    if !payload.is_empty() {
+                        match protocols::tls13(payload) {
+                            Ok((_, server2client)) => {
+                                dbg!(server2client);
+                            }
+                            Err(e) => write!(std::io::stderr(), "TLS error: {e}\n").unwrap(),
+                        }
+                    }
+                }
+                _ => {
+                    pp.add_data(payload);
+                }
+            }
+            */
         }
         0x11 => handle_udp(pp, state, link, protocol, payload),
         _ => {

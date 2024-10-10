@@ -72,6 +72,7 @@ protocols![
     ("TCP", mod tcp, ipprotocol=0x06),
     ("UDP", mod udp, ipprotocol=0x11),
     ("DNS", mod dns), //UDP 53
+    ("TLS", mod tls13), //TCP 443 (and many others)
     ("IPv6-Route", ipprotocol=0x2b),
     ("IPv6-Frag", ipprotocol=0x2c),
     ("IP6-Auth", ipprotocol=0x33),
