@@ -132,11 +132,11 @@ pub fn ipv4(i: &[u8]) -> IResult<&[u8], IPv4<'_>> {
 }
 
 #[derive(Debug, Default)]
-pub struct Reconstructor {
+pub struct IPv4Reconstructor {
     partial_packets: HashMap<IPv4ReconstructKey, Vec<u8>>,
 }
 
-impl Reconstructor {
+impl IPv4Reconstructor {
     pub fn reconstruct<'a>(
         &mut self,
         ip: &IPv4<'_>,

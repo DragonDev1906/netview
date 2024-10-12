@@ -9,6 +9,7 @@ use hex::ToHex;
 use libc::c::signal;
 use libc::ioctl::get_terminal_size;
 use protocols::ipv4::ReconstructedPayload;
+use protocols::tcp::TcpReconstructor;
 use protocols::Ethertype;
 use protocols::IpProtocol;
 use state::{LinkKey, State};
@@ -269,7 +270,8 @@ fn run(mut box_: tui::Box<'_>, container: &mut tui::Container) {
 
     // State + data storage
     let mut state = State::default();
-    let mut ipv4_reconstructor = crate::protocols::ipv4::Reconstructor::default();
+    let mut ipv4_reconstructor = crate::protocols::ipv4::IPv4Reconstructor::default();
+    let mut tcp_reconstructor = crate::protocols::tcp::TcpReconstructor::default();
 
     // Fetch information about the interfaces
     let addrs = interface_addresses();
@@ -303,12 +305,22 @@ fn run(mut box_: tui::Box<'_>, container: &mut tui::Container) {
 
                 let link = (&eth, &ipv4).into();
                 match ipv4_reconstructor.reconstruct(&ipv4, payload) {
-                    ReconstructedPayload::NotFragmented(payload) => {
-                        handle_ip(&mut pp, &mut state, link, ipv4.protocol, payload)
-                    }
-                    ReconstructedPayload::Finished(payload) => {
-                        handle_ip(&mut pp, &mut state, link, ipv4.protocol, &payload)
-                    }
+                    ReconstructedPayload::NotFragmented(payload) => handle_ip(
+                        &mut pp,
+                        &mut state,
+                        &mut tcp_reconstructor,
+                        link,
+                        ipv4.protocol,
+                        payload,
+                    ),
+                    ReconstructedPayload::Finished(payload) => handle_ip(
+                        &mut pp,
+                        &mut state,
+                        &mut tcp_reconstructor,
+                        link,
+                        ipv4.protocol,
+                        &payload,
+                    ),
                     ReconstructedPayload::Incomplete | ReconstructedPayload::MissingStart => {
                         pp.add_named_data(ipv4.protocol, payload);
                     }
@@ -323,9 +335,14 @@ fn run(mut box_: tui::Box<'_>, container: &mut tui::Container) {
                     Some(ext) if ext.more_fragments => {
                         pp.add_data(payload);
                     }
-                    None | Some(_) => {
-                        handle_ip(&mut pp, &mut state, link, ipv6.next_header, payload)
-                    }
+                    None | Some(_) => handle_ip(
+                        &mut pp,
+                        &mut state,
+                        &mut tcp_reconstructor,
+                        link,
+                        ipv6.next_header,
+                        payload,
+                    ),
                 }
             }
             Ethertype::EtherType(_) => {
@@ -365,6 +382,7 @@ fn run(mut box_: tui::Box<'_>, container: &mut tui::Container) {
 fn handle_ip(
     pp: &mut ProtoPrinter,
     state: &mut State,
+    tcp_reconstructor: &mut TcpReconstructor,
     link: LinkKey,
     protocol: IpProtocol,
     payload: &[u8],
@@ -381,21 +399,29 @@ fn handle_ip(
             // TODO: Reconstruct TCP (otherwise we'll have problems parsing
             // anything on it that is longer than one frame).
 
-            pp.add_data(payload);
-            /*
-            dbg!(&tcp);
-            dbg!(&payload.encode_hex::<String>());
             // TODO: Properly handle the direction (which is relevant for tcp),
             // at the moment this can only handle client->server messages
-            match tcp.dst_port {
-                443 | 1337 => {
-                    // Ignore tcb handshake which doesn't contain data.
-                    if !payload.is_empty() {
-                        match protocols::tls13(payload) {
-                            Ok((_, client2server)) => {
-                                dbg!(client2server);
+            match (tcp.dst_port, tcp.src_port) {
+                (443 | 1337, _) | (_, 443 | 1337) => {
+                    if let Some(data) = tcp_reconstructor.reconstruct(link, &tcp, payload) {
+                        // Try parsing TLS, then commit to the data we've
+                        // read/parsed.
+                        match protocols::tls13(data.as_ref()) {
+                            Ok((unread, tls13)) => {
+                                dbg!(&tls13);
+                                let count = data.as_ref().len() - unread.len();
+                                dbg!(count, unread.len());
+                                pp.add_named("TLS", tls13);
+                                if unread.len() > 0 {
+                                    pp.add_named_data("partial", unread);
+                                }
+                                data.acknowledge(count);
                             }
-                            Err(e) => write!(std::io::stderr(), "TLS error: {e}\n").unwrap(),
+                            // On error: Drop the reconstructed data, thus marking all as unread.
+                            Err(e) => {
+                                write!(std::io::stderr(), "TLS error: {e}\n").unwrap();
+                                dbg!(tcp, data);
+                            }
                         }
                     }
                 }
@@ -403,25 +429,6 @@ fn handle_ip(
                     pp.add_data(payload);
                 }
             }
-            // TODO: This is not right, but it allows testing both directions
-            // while we don't track the direction.
-            match tcp.src_port {
-                443 | 1337 => {
-                    // Ignore tcb handshake which doesn't contain data.
-                    if !payload.is_empty() {
-                        match protocols::tls13(payload) {
-                            Ok((_, server2client)) => {
-                                dbg!(server2client);
-                            }
-                            Err(e) => write!(std::io::stderr(), "TLS error: {e}\n").unwrap(),
-                        }
-                    }
-                }
-                _ => {
-                    pp.add_data(payload);
-                }
-            }
-            */
         }
         0x11 => handle_udp(pp, state, link, protocol, payload),
         _ => {

@@ -11,6 +11,7 @@ pub struct Visibility {
     pub ethernet: DetailLevel,
     pub ip: DetailLevel,
     pub transport_layer: DetailLevel,
+    pub tls: DetailLevel,
 }
 
 impl Default for Visibility {
@@ -19,6 +20,7 @@ impl Default for Visibility {
             ethernet: DetailLevel::Hidden,
             ip: DetailLevel::Details,
             transport_layer: DetailLevel::Details,
+            tls: DetailLevel::Complete,
         }
     }
 }
@@ -84,6 +86,7 @@ impl Color {
 impl_color!(
     iface: "1;92",
     protocol: "1;34",
+    sub_protocol: "0;34", // TODO: Maybe should be easier distinguishable, given how important the protocol is.
     hex: "0;90",
     common_options: "0;90",
     process: "0;92",
@@ -94,5 +97,6 @@ impl_color!(
     addr_local: "0;95",
     addr_inet: "0;0",
     less_important: "0;90",
-    flags: "0;31" // TODO: Probably shouldn't use red
+    flags: "0;31", // TODO: Probably shouldn't use red
+    rare_option: "0;31"
 );

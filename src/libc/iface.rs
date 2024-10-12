@@ -1,7 +1,4 @@
-use std::{
-    ffi::{CStr, OsString},
-    ptr::null_mut,
-};
+use std::{ffi::CStr, ptr::null_mut};
 
 use crate::{
     libc::c::{AF_INET, AF_INET6, AF_PACKET},

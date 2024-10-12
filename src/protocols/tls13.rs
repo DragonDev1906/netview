@@ -1,6 +1,13 @@
+use std::fmt::Write;
+
 use hex::ToHex;
 
 pub use parse::tls13;
+
+use crate::{
+    config::{Config, DetailLevel},
+    fmt_with_ctx::CDisplay,
+};
 
 #[derive(Debug)]
 pub struct Tls13<'a> {
@@ -17,6 +24,7 @@ pub enum Record<'a> {
 pub enum HandshakeMsg<'a> {
     ClientHello(ClientHello<'a>),
     ServerHello(ServerHello<'a>),
+    NotImplemented(u8),
 }
 
 #[derive(Debug)]
@@ -86,7 +94,7 @@ impl std::fmt::Debug for CipherSuite {
     }
 }
 
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, PartialEq, Eq)]
 pub struct CompressionMethod(u8);
 
 impl std::fmt::Debug for CompressionMethod {
@@ -167,6 +175,148 @@ impl<'a> std::fmt::Debug for Extension<'a> {
                 .field(arg0)
                 .field(&arg1.encode_hex::<String>())
                 .finish(),
+        }
+    }
+}
+
+impl CDisplay<&Config> for Tls13<'_> {
+    fn cfmt(&self, c: &Config, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        for record in &self.records {
+            match record {
+                Record::Handshake(HandshakeMsg::ClientHello(ch)) => {
+                    write!(
+                        f,
+                        "{}ClientHello{} ",
+                        c.color.sub_protocol(),
+                        c.color.reset()
+                    )?;
+                    if c.vis.tls >= DetailLevel::Details {
+                        ch.cfmt(c, f)?;
+                    }
+                }
+                Record::Handshake(HandshakeMsg::ServerHello(sh)) => {
+                    write!(
+                        f,
+                        "{}ServerHello{} ",
+                        c.color.sub_protocol(),
+                        c.color.reset()
+                    )?;
+                    if c.vis.tls >= DetailLevel::Details {
+                        sh.cfmt(c, f)?;
+                    }
+                }
+                Record::Handshake(HandshakeMsg::NotImplemented(x)) => write!(
+                    f,
+                    "{}Handshake{}({x}){} ",
+                    c.color.sub_protocol(),
+                    c.color.less_important(),
+                    c.color.reset()
+                )?,
+                Record::NotImplemented(x) => write!(
+                    f,
+                    "{}Record{}({x}){} ",
+                    c.color.sub_protocol(),
+                    c.color.less_important(),
+                    c.color.reset()
+                )?,
+            }
+        }
+        Ok(())
+    }
+}
+impl CDisplay<&Config> for ClientHello<'_> {
+    fn cfmt(&self, c: &Config, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{}ciphers={} ",
+            c.color.common_options(),
+            self.cipher_suites.len()
+        )?;
+        if self.compression_methods != [CompressionMethod(0)] {
+            write!(
+                f,
+                "{}compression={:?} ",
+                c.color.rare_option(),
+                self.compression_methods
+            )?;
+        }
+        if c.vis.tls < DetailLevel::Complete {
+            write!(
+                f,
+                "{}extensions={} ",
+                c.color.common_options(),
+                self.extensions.len()
+            )
+        } else {
+            for ext in &self.extensions {
+                ext.cfmt(c, f)?;
+                f.write_char(' ')?;
+            }
+            Ok(())
+        }
+    }
+}
+impl CDisplay<&Config> for ServerHello<'_> {
+    fn cfmt(&self, c: &Config, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}{:?} ", c.color.reset(), self.cipher_suite)?;
+        if self.compression_method != CompressionMethod(0) {
+            write!(
+                f,
+                "{}compression={:?} ",
+                c.color.rare_option(),
+                self.compression_method
+            )?;
+        }
+        if c.vis.tls < DetailLevel::Complete {
+            write!(
+                f,
+                "{}extensions={} ",
+                c.color.common_options(),
+                self.extensions.len()
+            )
+        } else {
+            for ext in &self.extensions {
+                ext.cfmt(c, f)?;
+                f.write_char(' ')?;
+            }
+            Ok(())
+        }
+    }
+}
+
+impl CDisplay<&Config> for Extension<'_> {
+    fn cfmt(&self, c: &Config, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Extension::ServerName { hostname } => {
+                write!(
+                    f,
+                    "{}SNI={}{}",
+                    c.color.syntax(),
+                    c.color.reset(),
+                    String::from_utf8_lossy(hostname),
+                )
+            }
+            Extension::Unknown(x, data) => {
+                if c.vis.tls >= DetailLevel::Complete {
+                    write!(
+                        f,
+                        "{}Unknown({}{x}{})={}{}",
+                        c.color.syntax(),
+                        c.color.rare_option(),
+                        c.color.syntax(),
+                        c.color.hex(),
+                        data.encode_hex::<String>(),
+                    )
+                } else {
+                    write!(
+                        f,
+                        "{}Unknown({}{x}{})",
+                        c.color.syntax(),
+                        c.color.rare_option(),
+                        c.color.syntax()
+                    )
+                }
+            }
         }
     }
 }
@@ -319,7 +469,7 @@ mod parse {
             // 20 => Finished,
             // 24 => KeyUpdate,
             // 254 => MessageHash,
-            x => todo!(),
+            x => HandshakeMsg::NotImplemented(x),
         };
         Ok((i, msg))
     }
@@ -327,7 +477,10 @@ mod parse {
     fn record(i: &[u8]) -> IResult<&[u8], Record<'_>> {
         // Record header
         let (i, (record_type, protocol_version, len)) = (be_u8, be_u16, be_u16).parse(i)?;
-        // TODO: According to the RFC this should be 0x0303?
+        // > MUST be set to 0x0303 for all records generated by a TLS 1.3
+        // > implementation other than an initial ClientHello (i.e., one not
+        // > generated after a HelloRetryRequest), where it MAY also be 0x0301
+        // > for compatibility purposes.
         if protocol_version != 0x0301 && protocol_version != 0x0303 {
             dbg!(protocol_version);
             todo!("Not TLS 1.3")
