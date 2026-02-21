@@ -271,6 +271,8 @@ fn run(mut box_: tui::Box<'_>, container: &mut tui::Container) {
     // State + data storage
     let mut state = State::default();
     let mut ipv4_reconstructor = crate::protocols::ipv4::IPv4Reconstructor::default();
+    // TODO: In the long run we (probably) have to change the state to an enum,
+    // or have multiple tcp_reconstructors.
     let mut tcp_reconstructor = crate::protocols::tcp::TcpReconstructor::default();
 
     // Fetch information about the interfaces
@@ -382,7 +384,7 @@ fn run(mut box_: tui::Box<'_>, container: &mut tui::Container) {
 fn handle_ip(
     pp: &mut ProtoPrinter,
     state: &mut State,
-    tcp_reconstructor: &mut TcpReconstructor,
+    tcp_reconstructor: &mut TcpReconstructor<protocols::tls13::ParsingState>,
     link: LinkKey,
     protocol: IpProtocol,
     payload: &[u8],
@@ -396,17 +398,13 @@ fn handle_ip(
             // TODO: ifaware::tcp doesn't work for IPv6
             pp.add_named(protocol, ifaware::tcp(&tcp, &state.port2process));
 
-            // TODO: Reconstruct TCP (otherwise we'll have problems parsing
-            // anything on it that is longer than one frame).
-
-            // TODO: Properly handle the direction (which is relevant for tcp),
-            // at the moment this can only handle client->server messages
             match (tcp.dst_port, tcp.src_port) {
                 (443 | 1337, _) | (_, 443 | 1337) => {
-                    if let Some(data) = tcp_reconstructor.reconstruct(link, &tcp, payload) {
+                    if let Some(mut data) = tcp_reconstructor.reconstruct(link, &tcp, payload) {
                         // Try parsing TLS, then commit to the data we've
                         // read/parsed.
-                        match protocols::tls13(data.as_ref()) {
+                        let mut state = *data.state();
+                        match protocols::tls13(&mut state, data.as_ref()) {
                             Ok((unread, tls13)) => {
                                 dbg!(&tls13);
                                 let count = data.as_ref().len() - unread.len();
@@ -415,6 +413,7 @@ fn handle_ip(
                                 if unread.len() > 0 {
                                     pp.add_named_data("partial", unread);
                                 }
+                                data.set_state(state);
                                 data.acknowledge(count);
                             }
                             // On error: Drop the reconstructed data, thus marking all as unread.

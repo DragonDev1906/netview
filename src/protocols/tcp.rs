@@ -213,9 +213,9 @@ pub struct TcpReconstructKey {
 }
 
 #[derive(Debug, Default)]
-pub struct TcpReconstructor {
+pub struct TcpReconstructor<S> {
     /// Each TCP connection has two entries, one for each direction.
-    unprocessed_stream_data: HashMap<TcpReconstructKey, StreamState>,
+    unprocessed_stream_data: HashMap<TcpReconstructKey, StreamState<S>>,
 }
 
 /// Note: There is a tiny chance this will fail. The two participants can ensure
@@ -225,14 +225,28 @@ pub struct TcpReconstructor {
 /// in us reconstructing the packets in the wrong order if 2**32 bytes are sent
 /// in a short duration. This is incredibly unlikely to happen but it is
 /// technically theory possible.
-#[derive(Debug)]
-struct StreamState {
+struct StreamState<S> {
     unprocessed_data: Vec<u8>,
     next_sequence_number: u32,
     out_of_order_data: VecDeque<OutOfOrderEntry>,
+    state: S,
 }
 
-impl StreamState {
+impl<S: std::fmt::Debug> std::fmt::Debug for StreamState<S> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StreamState")
+            .field(
+                "unprocessed_data",
+                &self.unprocessed_data.encode_hex::<String>(),
+            )
+            .field("next_sequence_number", &self.next_sequence_number)
+            .field("out_of_order_data", &self.out_of_order_data)
+            .field("state", &self.state)
+            .finish()
+    }
+}
+
+impl<S> StreamState<S> {
     fn extend(&mut self, data: &[u8]) {
         self.next_sequence_number = self.next_sequence_number.wrapping_add(data.len() as u32);
         self.unprocessed_data.extend_from_slice(data);
@@ -254,7 +268,7 @@ impl StreamState {
         &'s mut self,
         seq_number: u32,
         payload: &'_ [u8],
-    ) -> Option<ReconstructedData<'s>> {
+    ) -> Option<ReconstructedData<'s, S>> {
         // This is not the TCP receive window, but it serves the same purpose:
         // Detecting which packets are old and which one are in the future. This
         let in_window = seq_number.wrapping_sub(self.next_sequence_number) < HALF_WAY;
@@ -290,7 +304,7 @@ impl StreamState {
         }
     }
 
-    fn insert_unprocessed(&mut self, payload: &[u8]) -> Option<ReconstructedData<'_>> {
+    fn insert_unprocessed(&mut self, payload: &[u8]) -> Option<ReconstructedData<'_, S>> {
         self.extend(payload);
 
         if let Some(e) = self.take_consecutive_oor_packet() {
@@ -449,7 +463,7 @@ impl std::fmt::Debug for OutOfOrderEntry {
 /// RIGHT ORDER and then give it to the parser one layer higher. This also means
 /// we may have to temporarily store packets that are in the future. This is
 /// normally done by the kernel.
-impl TcpReconstructor {
+impl<S: Default> TcpReconstructor<S> {
     /// Ideally send all packets to this function, even if they contain no data.
     /// At the very least the following packets are needed:
     /// - SYN (to know the start sequence numbers),
@@ -460,7 +474,7 @@ impl TcpReconstructor {
         link: LinkKey,
         tcp: &'new TCP<'_>,
         payload: &'new [u8],
-    ) -> Option<ReconstructedData> {
+    ) -> Option<ReconstructedData<S>> {
         let key = TcpReconstructKey {
             link,
             src_port: tcp.src_port,
@@ -485,6 +499,7 @@ impl TcpReconstructor {
                     unprocessed_data: payload.to_vec(), // Unless I' mistaken this is always empty for properly implemented TCP.
                     next_sequence_number: tcp.seq_num.wrapping_add(1),
                     out_of_order_data: VecDeque::default(),
+                    state: S::default(),
                 });
                 if payload.len() > 0 {
                     Some(ReconstructedData(entry))
@@ -505,20 +520,28 @@ impl TcpReconstructor {
 }
 
 #[derive(Debug)]
-pub struct ReconstructedData<'a>(&'a mut StreamState);
+pub struct ReconstructedData<'a, S>(&'a mut StreamState<S>);
 
-impl AsMut<[u8]> for ReconstructedData<'_> {
+impl<S> AsMut<[u8]> for ReconstructedData<'_, S> {
     fn as_mut(&mut self) -> &mut [u8] {
         &mut self.0.unprocessed_data
     }
 }
-impl AsRef<[u8]> for ReconstructedData<'_> {
+impl<S> AsRef<[u8]> for ReconstructedData<'_, S> {
     fn as_ref(&self) -> &[u8] {
         &self.0.unprocessed_data
     }
 }
 
-impl ReconstructedData<'_> {
+impl<S> ReconstructedData<'_, S> {
+    pub fn state(&self) -> &S {
+        &self.0.state
+    }
+
+    pub fn set_state(&mut self, s: S) {
+        self.0.state = s;
+    }
+
     /// Marks the first `byte_count` bytes of `self.data` as received.
     ///
     /// Technically we could give away ownership of the Vec and create a new one
@@ -548,6 +571,8 @@ impl ReconstructedData<'_> {
 
 #[cfg(test)]
 mod test {
+    use crate::protocols::tls13::ParsingState;
+
     use super::{try_merge, OutOfOrderEntry, ReconstructedData, StreamState};
 
     fn run_try_merge(
@@ -629,12 +654,12 @@ mod test {
     }
 
     #[track_caller]
-    fn assert_some(r: Option<ReconstructedData<'_>>, data: &[u8]) {
+    fn assert_some<S>(r: Option<ReconstructedData<'_, S>>, data: &[u8]) {
         assert_eq!(r.unwrap().as_ref(), data);
     }
 
     #[track_caller]
-    fn assert_none(r: Option<ReconstructedData<'_>>) {
+    fn assert_none<S>(r: Option<ReconstructedData<'_, S>>) {
         assert!(r.is_none())
     }
 
@@ -644,6 +669,7 @@ mod test {
             unprocessed_data: vec![],
             next_sequence_number: 0,
             out_of_order_data: Default::default(),
+            state: ParsingState::default(),
         };
         assert_some(state.append_payload(0, b"abc"), b"abc");
         assert_some(state.append_payload(3, b"def"), b"abcdef");
